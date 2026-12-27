@@ -1,0 +1,707 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import GridScan from './GridScan';
+import Stage3D from './Stage3D';
+import Hud from './Hud';
+import Boot from './Boot';
+import Cursor from './Cursor';
+import Matrix from './Matrix';
+import { Eyepiece, ScreenNav } from './Closeup';
+import ProjectModal from './ProjectModal';
+import HoloDesktop from './HoloDesktop';
+import BugScore from './BugScore';
+import { UNFOLD_TIME } from './lib/unfold';
+import HoloLabels from './HoloLabels';
+import TextMode from './TextMode';
+import { FADE_DEPTH, layout, PORTALS, ROOM_DEPTH, SHOWCASE, travelAt, UNFOLD_AT } from './layout';
+import { profile, stack } from './content';
+import { runCommand } from './commands';
+import * as audio from './lib/audio';
+import { play, startSounds } from './holo/sounds';
+import { lisbonHour } from './lib/time';
+
+const loadScene = () => import('./HoloScene');
+const HoloScene = lazy(loadScene);
+
+const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+// What the loading screen waits for, and how much of the wait each is. ('scene': all the room, made ready.)
+const BOOT_TASKS = { webgl: 0.04, fonts: 0.04, robot: 0.08, data: 0.04, scene: 0.8 };
+const ANGER_LINES = {
+  1: 'Ei! Isso faz cócegas.',
+  3: 'Estou a tentar trabalhar aqui...',
+  5: 'Hmm. Vais continuar?',
+  7: 'Último aviso, visitante.',
+  9: '...'
+};
+
+const useMedia = query => {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+};
+
+const supportsWebGL2 = () => {
+  try {
+    return Boolean(document.createElement('canvas').getContext('webgl2'));
+  } catch {
+    return false;
+  }
+};
+
+export default function App() {
+  // (No 3D on this machine: the same content, as a plain page.)
+  const [flat] = useState(() => !supportsWebGL2());
+  return flat ? <TextMode /> : <Experience />;
+}
+
+function Experience() {
+  const reduce = useMedia('(prefers-reduced-motion: reduce)');
+  const touch = useMedia('(pointer: coarse)');
+  const night = useMemo(() => lisbonHour() < 6, []);
+
+  const viewRef = useRef(null);
+  // A reload (or a link like /#lusora) starts right there: camera, scroll and robot included.
+  const startIndex = useRef(Math.max(0, layout.findIndex(s => s.id === decodeURIComponent(window.location.hash.slice(1))))).current;
+  const travelRef = useRef(travelAt(startIndex));
+  const openRef = useRef(0); // 0..1: the room unfolding into space (GridScan writes, HoloScene reads)
+  const controlRef = useRef(null);
+  const terminalRef = useRef(null);
+  const enterRef = useRef(null);
+  const labelsRef = useRef(new Map());
+  const alertTimer = useRef(0);
+
+  const [tasks, setTasks] = useState({});
+  const [booted, setBooted] = useState(false);
+  const [sceneLoaded, setSceneLoaded] = useState(0);
+  const [loadingWhat, setLoadingWhat] = useState('A carregar a página');
+  const [entered, setEntered] = useState(false);
+  // At the very start the tunnel waits for the ENTRAR button (scroll does nothing until then);
+  // pressing it turns the holographic grid into a real room. A reload further in skips this.
+  const [started, setStarted] = useState(startIndex > 0);
+  const [robotReady, setRobotReady] = useState(false);
+  const [section, setSection] = useState(startIndex);
+  const [hoverId, setHoverId] = useState(null);
+  const [openItem, setOpenItem] = useState(null);
+  const [desktop, setDesktop] = useState(false);
+  // The computer hologram opens its desktop; every other hologram opens its detail card.
+  const onOpenItem = useCallback(item => (item?.desktop ? setDesktop(true) : setOpenItem(item)), []);
+  const closeDesktop = useCallback(() => {
+    setDesktop(false);
+    setScreen(null);
+    // Coming from the room's PC: lean back from the screen to where the visitor was.
+    controlRef.current?.unfocus?.();
+  }, []);
+  const [stackOn, setStackOn] = useState(false);
+  const [alert, setAlert] = useState(false);
+  const [matrix, setMatrix] = useState(false);
+  const [glitch, setGlitch] = useState(0);
+  const [muted, setMuted] = useState(audio.isMuted);
+
+  // --- Boot: real loading tasks -------------------------------------------------------------
+  const complete = useCallback(id => setTasks(t => (t[id] ? t : { ...t, [id]: true })), []);
+
+  useEffect(() => {
+    if (document.fonts?.ready) document.fonts.ready.then(() => complete('fonts'));
+    else complete('fonts');
+    loadScene().finally(() => complete('robot'));
+    fetch(profile.cv, { method: 'HEAD' })
+      .catch(() => null)
+      .finally(() => complete('data'));
+    // Never get stuck on the boot screen.
+    const id = window.setTimeout(() => Object.keys(BOOT_TASKS).forEach(complete), 60000);
+    return () => window.clearTimeout(id);
+  }, [complete]);
+
+  const onLoad = useCallback((part, doing) => {
+    if (doing) setLoadingWhat(doing);
+    setSceneLoaded(was => Math.max(was, part));
+    if (part >= 1) complete('scene');
+  }, [complete]);
+  const bootTarget = Object.entries(BOOT_TASKS).every(([id]) => tasks[id]) ? 1 : Math.min(0.99, Object.entries(BOOT_TASKS).reduce((sum, [id, share]) => sum + share * (tasks[id] ? 1 : id === 'scene' ? sceneLoaded : 0), 0));
+
+  // --- Scroll drives the camera through the tunnel ------------------------------------------
+  useEffect(() => {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const f = window.scrollY / window.innerHeight;
+      travelRef.current = travelAt(f);
+      controlRef.current?.wake();
+      setSection(Math.min(layout.length - 1, Math.max(0, Math.round(f))));
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    // We restore the position ourselves (the browser would do it too late, after we read 0).
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+    window.scrollTo(0, startIndex * window.innerHeight);
+    update();
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
+  // Remember the section in the URL (#projetos) so a reload (or a shared link) comes back to it.
+  useEffect(() => {
+    if (!entered) return;
+    const url = new URL(window.location.href);
+    url.hash = section > 0 ? layout[section].id : '';
+    window.history.replaceState(null, '', url.hash ? url : url.pathname + url.search);
+  }, [section, entered]);
+
+  const goToSection = useCallback(
+    index => {
+      setStarted(true);
+      window.scrollTo({ top: index * window.innerHeight, behavior: reduce ? 'auto' : 'smooth' });
+    },
+    [reduce]
+  );
+
+  // --- Global classes -------------------------------------------------------------------------
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('is-locked', !entered || !started);
+    root.classList.toggle('is-alert', alert);
+    root.classList.toggle('is-night', night);
+  }, [entered, started, alert, night]);
+
+  useEffect(
+    () => () => document.documentElement.classList.remove('is-locked', 'is-alert', 'is-night'),
+    []
+  );
+
+  // --- Sound ------------------------------------------------------------------------------------
+  useEffect(() => audio.onMuteChange(setMuted), []);
+
+  useEffect(() => {
+    const onDown = event => {
+      audio.unlock();
+      startSounds();
+      // The computer's own mouse and keyboard; M: no sound at all, or all of it again.
+      const typing = event.target.closest?.('input, textarea, [contenteditable="true"]');
+      if (event.target.closest?.('.desk-screen')) play(event.type === 'keydown' ? 'tecla' : 'rato', { volume: 0.45, every: 0.02 });
+      if (event.type === 'keydown' && event.key.toLowerCase() === 'm' && !typing && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) audio.setMuted(!audio.isMuted());
+      if (event.type === 'pointerdown' && !event.target.closest?.('[data-ui]')) audio.whoosh(0.4);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onDown);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onDown);
+    };
+  }, []);
+
+  // --- Easter eggs ------------------------------------------------------------------------------
+  const say = useCallback((lines, kind) => terminalRef.current?.say(lines, kind) ?? [], []);
+
+  const triggerAlert = useCallback(() => {
+    setAlert(true);
+    audio.alarm();
+    say(['ALERTA: código Konami detetado.', 'Modo festa ativado. Não contes a ninguém.']);
+    window.clearTimeout(alertTimer.current);
+    alertTimer.current = window.setTimeout(() => setAlert(false), 9000);
+  }, [say]);
+
+  useEffect(() => {
+    let position = 0;
+    const onKey = event => {
+      if (event.target.closest?.('input, textarea')) return;
+      const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+      position = key === KONAMI[position] ? position + 1 : key === KONAMI[0] ? 1 : 0;
+      if (position === KONAMI.length) {
+        position = 0;
+        triggerAlert();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.clearTimeout(alertTimer.current);
+    };
+  }, [triggerAlert]);
+
+  // --- Robot ----------------------------------------------------------------------------------
+  const onRobotClick = useCallback(
+    count => {
+      audio.blip(260 + count * 70, 0.06, 0.03);
+      if (ANGER_LINES[count]) say(ANGER_LINES[count]);
+    },
+    [say]
+  );
+  const onExplode = useCallback(() => {
+    audio.crackle();
+    say('CHEGA! ERRO CRÍTICO. A desintegrar...');
+  }, [say]);
+  const onReassembled = useCallback(() => {
+    audio.whoosh(0.8);
+    say('...Pronto. Recomposto. Onde é que íamos?');
+  }, [say]);
+  const onRobotReady = useCallback(() => setRobotReady(true), []);
+  // First person in the real room: the mouse is captured (pointer lock) to look around, a dot in
+  // the middle aims, and clicking a screen or the PC opens what it stands for.
+  const [locked, setLocked] = useState(false);
+  const [aimed, setAimed] = useState(null);
+  useEffect(() => {
+    const onChange = () => setLocked(Boolean(document.pointerLockElement));
+    document.addEventListener('pointerlockchange', onChange);
+    return () => document.removeEventListener('pointerlockchange', onChange);
+  }, []);
+  // The chair: sit down (WASD then rolls it around, Space / E stands up). Any screen or the PC:
+  // lean in to the middle screen and open the desktop on it.
+  const [seated, setSeated] = useState(false);
+  // Where the visitor last sat to watch TV: 'sofa'.
+  const [seat, setSeat] = useState(null);
+  // The sword in hand (HoloScene: click it on the shelf; G puts it back).
+  const [sword, setSword] = useState(false);
+  const [harmed, setHarmed] = useState(false); // (something is broken: C mends it)
+  const [remote, setRemote] = useState(false);
+  // Up close to the boards the contact panel or Lusora's card: 'quadro' (all of it), 'foto' (one of its sheets), 'painel', 'cartao' or 'texto' (a card with nothing to click but the way back).
+  const [closeUp, setCloseUp] = useState(null);
+  // One of the desk's screens fills the view: 'formacao', 'projetos' (the computer) or 'competencias'.
+  const [screen, setScreen] = useState(null);
+  const setupRef = useRef(null); // (HoloScene: where each thing is)
+  // What the telescope shows: { power, name, away }, or null.
+  const [scope, setScope] = useState(null);
+  const planRef = useRef(null); // (the canvas of its map, drawn by HoloScene)
+  const showScreen = useCallback((id, info) => {
+    setScreen(id);
+    setDesktop(false);
+    // The computer is a live desktop once the camera has arrived; the others are read on the screen itself.
+    controlRef.current?.focus?.(info ?? setupRef.current?.(id), id === 'projetos' && !setupRef.current?.broken?.(id) ? () => setDesktop(true) : undefined);
+  }, []);
+  const leaveScreens = useCallback(() => {
+    setScreen(null);
+    setDesktop(false);
+    controlRef.current?.unfocus?.();
+    // (In answer to a click or a key: the mouse turns the view again.)
+    document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+  }, []);
+  const onSetupClick = useCallback((id, info, view) => {
+    // A click on nothing while seated: get up.
+    if (!id) {
+      controlRef.current?.stand?.();
+      return;
+    }
+    // The boards, one of their sheets or the contact panel (no info: back to where the visitor was).
+    if (id === 'cortica') {
+      if (info) controlRef.current?.focus?.(info);
+      else controlRef.current?.unfocus?.();
+      setCloseUp(info ? view : null);
+      return;
+    }
+    if (id === 'cadeira') {
+      controlRef.current?.sit?.(info);
+      return;
+    }
+    // The telescope: up to its eyepiece, and back. A plant to water, the same.
+    if (id === 'telescopio' || id.startsWith('planta-')) {
+      if (info) controlRef.current?.approach?.(info);
+      else controlRef.current?.rise?.();
+      return;
+    }
+    // The sofa: sit, facing the TV.
+    if (id === 'sofa') {
+      if (info) {
+        setSeat(id);
+        controlRef.current?.rest?.(info);
+      }
+      return;
+    }
+    // (Once this click is over: let go in the middle of it, the mouse would be taken again by the same click.)
+    window.setTimeout(() => document.exitPointerLock?.(), 0);
+    showScreen(id, info);
+  }, [showScreen]);
+  // The room and all that stands in it is there: only now can it be walked.
+  const [formed, setFormed] = useState(startIndex > 0);
+  const onFormed = useCallback(() => setFormed(true), []);
+  const enter = useCallback(() => {
+    audio.unlock();
+    // The terminal goes with LUX: give the keys back to the room (WASD walks).
+    document.activeElement?.blur?.();
+    setStarted(true);
+    controlRef.current?.wake();
+  }, []);
+  // --- Bug asteroids, out in space -------------------------------------------------------------
+  const gameRef = useRef(null);
+  const [game, setGame] = useState(null);
+  const startGame = useCallback(() => {
+    if (!gameRef.current) return false;
+    gameRef.current.start();
+    return true;
+  }, []);
+  // Phases: null → 'intro' (LUX presents the game, centred) → 'countdown' (3 2 1, LUX steps left,
+  // the bubble closes) → 'playing' → 'over' (score board).
+  const [phase, setPhase] = useState(null);
+  const [count, setCount] = useState(0);
+  const gameOn = phase === 'countdown' || phase === 'playing' || phase === 'over';
+  const timers = useRef([]);
+  const later = useCallback((ms, fn) => timers.current.push(window.setTimeout(fn, ms)), []);
+  const clearTimers = useCallback(() => {
+    timers.current.forEach(id => window.clearTimeout(id));
+    timers.current = [];
+  }, []);
+  const beginCountdown = useCallback(() => {
+    clearTimers();
+    gameRef.current?.stop();
+    setGame(null);
+    setPhase('countdown');
+    [3, 2, 1].forEach((n, i) =>
+      later(400 + i * 900, () => {
+        setCount(n);
+        audio.blip(660, 0.09, 0.035, 'triangle');
+      })
+    );
+    later(400 + 3 * 900, () => {
+      setCount(0);
+      audio.blip(1320, 0.18, 0.04, 'triangle');
+      setPhase(startGame() ? 'playing' : null);
+    });
+  }, [clearTimers, later, startGame]);
+  const endGameFlow = useCallback(() => {
+    clearTimers();
+    gameRef.current?.stop();
+    setGame(null);
+    setPhase(null);
+    setCount(0);
+  }, [clearTimers]);
+  // Set once the room has opened for the first time: from then on, in space, the game can always
+  // be (re)started from the dock, and LUX can be walked around between games.
+  const [unfolded, setUnfolded] = useState(false);
+  // The room at the end of the tunnel only opens into space when the button on its back wall is
+  // pressed; leaving the last section closes it again.
+  // Pressing it first dissolves the card on the back wall (cardOut); once it is gone, the walls go.
+  const [opened, setOpened] = useState(false);
+  const [cardOut, setCardOut] = useState(false);
+  const exitRef = useRef(null);
+  const openSpace = useCallback(() => {
+    audio.unlock();
+    audio.whoosh(0.35);
+    setCardOut(true);
+  }, []);
+  const onCardGone = useCallback(() => setOpened(true), []);
+  useEffect(() => {
+    if (section === layout.length - 1) return;
+    setOpened(false);
+    setCardOut(false);
+  }, [section]);
+  const onUnfold = useCallback(() => {
+    setUnfolded(true);
+    audio.whoosh(0.6);
+    setPhase('intro');
+    // One line at a time, each given enough time to be read before the next.
+    let at = 0;
+    [
+      ['Bem-vindo ao lado de fora.', 2400],
+      ['Mas atenção: há bugs à solta no espaço e vêm direitos a mim!', 3800],
+      ['Clica nas naves-bug para as eliminar antes que cheguem a produção.', 5200],
+      ['Quando estiveres preparado, carrega em JOGAR. Até lá podes andar comigo com WASD.', 1200]
+    ].forEach(([line, read]) => {
+      later(at, () => say(line));
+      at += read;
+    });
+    // The game never starts on its own: once LUX has explained it, the JOGAR button appears.
+    later(at, () => setPhase(null));
+  }, [say, later]);
+  // Esc leaves a game half-way (the replay dock comes back).
+  useEffect(() => {
+    if (phase !== 'countdown' && phase !== 'playing') return undefined;
+    const onKey = event => {
+      if (event.key === 'Escape') endGameFlow();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phase, endGameFlow]);
+  // Out in space and not playing: the replay dock is up, WASD walks LUX, right-drag moves the view.
+  const roaming = unfolded && opened && section === layout.length - 1 && !phase && !desktop && !openItem;
+  // Leaving the space section cancels everything.
+  useEffect(() => {
+    if (section !== layout.length - 1 && phase) endGameFlow();
+  }, [section, phase, endGameFlow]);
+  useEffect(() => clearTimers, [clearTimers]);
+  const onGameEvent = useCallback(
+    event => {
+      if (event.type === 'stop') {
+        setGame(null);
+        return;
+      }
+      if (event.type === 'end') setPhase('over');
+      setGame({ ...event, active: event.type !== 'end' });
+      if (event.type === 'start') audio.blip(880, 0.1, 0.03);
+      if (event.type === 'kill') audio.blip(1500, 0.05, 0.03, 'sawtooth');
+      if (event.type === 'leak') {
+        audio.blip(120, 0.25, 0.05, 'sawtooth');
+        say(`'${event.name}' chegou a produção! (${event.lives} ${event.lives === 1 ? 'vida' : 'vidas'})`);
+      }
+      if (event.type === 'end') {
+        audio.crackle();
+        say([
+          `Os bugs venceram... desta vez. ${event.score} pontos, ${event.killed} bugs eliminados.`,
+          'Carrega em JOGAR quando quiseres tentar outra vez. Entretanto anda comigo com WASD.'
+        ]);
+      }
+    },
+    [say]
+  );
+
+  const onPortal = useCallback(() => {
+    audio.whoosh(1);
+    if (!reduce) setGlitch(g => g + 1);
+  }, [reduce]);
+
+  const api = useMemo(
+    () => ({
+      say,
+      update: (id, lines) => terminalRef.current?.update(id, lines),
+      clear: () => terminalRef.current?.clear(),
+      goTo: id => goToSection(Math.max(0, layout.findIndex(s => s.id === id))),
+      showStack: () => setStackOn(true),
+      openDesktop: () => setDesktop(true),
+      startGame: beginCountdown,
+      openSpace,
+      inSpace: () => (openRef.current ?? 0) >= UNFOLD_TIME * 0.9,
+      matrix: () => setMatrix(true)
+    }),
+    [say, goToSection, beginCountdown, openSpace]
+  );
+
+  const onCommand = useCallback(command => runCommand(command, api), [api]);
+  // (Back in the room the mouse turns the view again at once, with no click needed.)
+  const closeModal = useCallback(() => {
+    setOpenItem(null);
+    if (started) document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+  }, [started]);
+
+  return (
+    <>
+      <div className="scroll-track" aria-hidden="true">
+        {layout.map(s => (
+          <div key={s.id} className="scroll-step" />
+        ))}
+      </div>
+
+      <div className="stage">
+        <GridScan
+          linesColor={alert ? '#5b2730' : night ? '#2f2b37' : '#4d4757'}
+          scanColor={alert ? '#f87171' : '#7dd3fc'}
+          cells={8}
+          depth={ROOM_DEPTH}
+          fadeDepth={FADE_DEPTH}
+          scanDuration={2.4}
+          clickEffect="ping"
+          autoScan={false}
+          glow={night ? 0.45 : 0.6}
+          enableGyro={touch}
+          dpr={touch ? 1.5 : undefined}
+          introStart={booted}
+          walkable={started}
+          onSeat={setSeated}
+          viewRef={viewRef}
+          controlRef={controlRef}
+          travelRef={travelRef}
+          portals={PORTALS}
+          openRef={openRef}
+          unfoldAt={UNFOLD_AT}
+          onUnfold={onUnfold}
+          frozen={desktop || Boolean(openItem) || phase === 'countdown' || phase === 'playing'}
+          pannable={roaming}
+          canOpen={opened}
+          onReady={() => complete('webgl')}
+          onIntroEnd={() => setEntered(true)}
+          onPortal={onPortal}
+        />
+
+        <Stage3D viewRef={viewRef} visible={robotReady} gone={started} />
+        <HoloLabels items={SHOWCASE} labelsRef={labelsRef} hoverId={hoverId} onHover={setHoverId} onOpen={onOpenItem} />
+
+        <Suspense fallback={null}>
+          <HoloScene
+            viewRef={viewRef}
+            enterRef={enterRef}
+            labelsRef={labelsRef}
+            items={SHOWCASE}
+            hoverId={hoverId}
+            onHoverItem={setHoverId}
+            onOpenItem={onOpenItem}
+            active={entered}
+            mode={alert ? 'alert' : 'normal'}
+            showStack={stackOn}
+            stack={stack}
+            portals={PORTALS}
+            openRef={openRef}
+            gameRef={gameRef}
+            gameOn={gameOn}
+            walk={roaming}
+            exitRef={exitRef}
+            canOpen={opened}
+            cardOut={cardOut}
+            onCardGone={onCardGone}
+            onGameEvent={onGameEvent}
+            reduce={reduce}
+            lowPower={touch}
+            onReady={onRobotReady}
+            onLoad={onLoad}
+            vanish={started}
+            onSetupClick={onSetupClick}
+            pcOpen={desktop}
+            onAim={setAimed}
+            onFormed={onFormed}
+            setupRef={setupRef}
+            onScope={setScope}
+            planRef={planRef}
+            screen={screen}
+            onSword={setSword}
+            onHarm={setHarmed}
+            onRemote={setRemote}
+            onRobotClick={onRobotClick}
+            onExplode={onExplode}
+            onReassembled={onReassembled}
+          />
+        </Suspense>
+
+        {glitch > 0 && <div key={glitch} className="glitch" aria-hidden="true" />}
+        {/* The CRT lines belong to the hologram: the real room is seen clean. */}
+        {!started && <div className="scanlines" aria-hidden="true" />}
+      </div>
+
+      <Hud
+        section={section}
+        visible={entered && started && !closeUp && !screen && !scope}
+        muted={muted}
+        alert={alert}
+        onNavigate={goToSection}
+        onToggleMute={() => {
+          audio.unlock();
+          audio.setMuted(!muted);
+        }}
+      />
+
+      {!booted && (
+        <Boot
+          target={bootTarget}
+          doing={loadingWhat}
+          reduce={reduce}
+          onFinished={() => setBooted(true)}
+        />
+      )}
+      {matrix && <Matrix reduce={reduce} onDone={() => setMatrix(false)} />}
+      {openItem && <ProjectModal item={openItem} onClose={closeModal} />}
+      {desktop && <HoloDesktop onClose={closeDesktop} screen={started} />}
+      {phase === 'countdown' && count > 0 && (
+        <div key={count} className="bug-countdown" aria-live="assertive">
+          {count}
+        </div>
+      )}
+      {game && <BugScore game={game} onReplay={beginCountdown} onClose={endGameFlow} />}
+      {(phase === 'countdown' || phase === 'playing') && (
+        <button type="button" className="bug-quit" data-ui onClick={endGameFlow}>
+          ✕ SAIR DO JOGO <kbd>Esc</kbd>
+        </button>
+      )}
+      <button ref={exitRef} type="button" className="wall-exit" data-ui onClick={openSpace} style={{ visibility: 'hidden' }}>
+        <span className="wall-exit-icon" aria-hidden="true">⤢</span> SAIR DA SALA
+      </button>
+      {roaming && (
+        <div className="bug-dock" data-ui>
+          <button type="button" onClick={beginCountdown}>
+            ▶ JOGAR
+          </button>
+          {!touch && (
+            <span className="bug-dock-keys">
+              <kbd>W</kbd>
+              <kbd>A</kbd>
+              <kbd>S</kbd>
+              <kbd>D</kbd> andar · botão direito arrasta a vista
+            </span>
+          )}
+        </div>
+      )}
+      {entered && robotReady && !started && (
+        <button ref={enterRef} type="button" className="enter-btn" data-ui aria-label="Entrar" onClick={enter} />
+      )}
+      {screen && <ScreenNav at={screen} onGo={showScreen} onBack={leaveScreens} touch={(...how) => setupRef.current?.touch?.(screen, ...how)} />}
+      {scope && <Eyepiece view={scope} planRef={planRef} />}
+      {started && !screen && !scope && (
+        <div className={`crosshair${locked ? ' is-locked' : ''}${aimed ? ' is-aimed' : ''}${closeUp ? ' is-close-up' : ''}`} aria-hidden="true">
+          <span className="crosshair-dot" />
+          {/* (Under the robot's tablet, not over what it says.) */}
+          {locked && aimed && (
+            <span className={`crosshair-label${/robô/.test(aimed) ? ' is-low' : ''}`}>
+              {aimed.split('\n').map((line, i) => (i ? <small key={i}>{line}</small> : line))}
+            </span>
+          )}
+          {closeUp === 'quadro' && (
+            <span className="crosshair-hint">
+              Clica numa folha para a ver de perto · <kbd>Espaço</kbd> voltar
+            </span>
+          )}
+          {(closeUp === 'painel' || closeUp === 'cartao') && (
+            <span className="crosshair-hint">
+              Clica {closeUp === 'cartao' ? 'numa linha' : 'num contacto'} · <kbd>Espaço</kbd> voltar
+            </span>
+          )}
+          {closeUp === 'texto' && (
+            <span className="crosshair-hint">
+              <kbd>Espaço</kbd> voltar
+            </span>
+          )}
+          {closeUp === 'foto' && (
+            <span className="crosshair-hint">
+              <kbd>←</kbd>
+              <kbd>→</kbd> outra folha · Clica ou <kbd>Espaço</kbd> voltar ao quadro
+            </span>
+          )}
+          {sword && !desktop && (
+            <span className="crosshair-hint">
+              Botão esquerdo corta · direito espeta · {harmed && <><kbd>C</kbd> arranjar tudo · </>}<kbd>G</kbd> guardar a espada
+            </span>
+          )}
+          {harmed && !sword && !remote && !seated && !desktop && !closeUp && locked && (
+            <span className="crosshair-hint">
+              <kbd>C</kbd> arranjar tudo
+            </span>
+          )}
+          {remote && !sword && !desktop && (
+            <span className="crosshair-hint">
+              Aponta para a televisão e clica · <kbd>←</kbd>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd>
+              <kbd>→</kbd> escolher · <kbd>Enter</kbd> abrir · <kbd>⌫</kbd> início · <kbd>R</kbd> pousar o comando
+            </span>
+          )}
+          {seated === 'sit' && !sword && !remote && !desktop && (
+            <span className="crosshair-hint">
+              <kbd>W</kbd>
+              <kbd>A</kbd>
+              <kbd>S</kbd>
+              <kbd>D</kbd> rolar a cadeira · <kbd>Espaço</kbd> levantar
+            </span>
+          )}
+          {seated === 'rest' && !sword && !remote && !desktop && (
+            <span className="crosshair-hint">
+              {seat === 'sofa' ? 'O comando da televisão está no braço do sofá, à tua direita' : 'Olha à volta com o rato'} · <kbd>Espaço</kbd> levantar
+            </span>
+          )}
+          {formed && !seated && !sword && !remote && !locked && !desktop && !openItem && !closeUp && (
+            <span className="crosshair-hint">
+              Clica para olhar à volta · <kbd>W</kbd>
+              <kbd>A</kbd>
+              <kbd>S</kbd>
+              <kbd>D</kbd> andar · <kbd>Shift</kbd> agachar · <kbd>Esc</kbd> soltar o rato
+            </span>
+          )}
+        </div>
+      )}
+      {!touch && !reduce && !locked && <Cursor />}
+
+      <TextMode srOnly />
+    </>
+  );
+}

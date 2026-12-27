@@ -1,0 +1,112 @@
+.holo-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.holo-scene canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 3px rgba(var(--holo), 0.6)) drop-shadow(0 0 12px rgba(var(--holo), 0.3));
+}
+
+/* After ENTRAR (once LUX has gone) the glow fades: the desk setup is a real, solid object. */
+.holo-scene.is-real canvas {
+  filter: drop-shadow(0 0 0 rgba(var(--holo), 0)) drop-shadow(0 0 0 rgba(var(--holo), 0));
+  transition: filter 1s ease 2.4s;
+}
+
+/* Start screen: ENTRAR is written in light by the scene (holo/title.js); this is the real button, laid
+   over it every frame by HoloScene. Until it is pressed the tunnel does not scroll. */
+.enter-btn {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+
+/* First person: a dot in the middle of the screen to aim at the setup. */
+.crosshair {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.crosshair-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.45), 0 0 8px rgba(var(--holo), 0.8);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.crosshair.is-aimed .crosshair-dot {
+  transform: scale(1.8);
+  background: rgba(var(--holo), 1);
+}
+
+.crosshair-label {
+  position: absolute;
+  top: calc(50% + 20px);
+  display: grid;
+  gap: 1px;
+  padding: 8px 14px 9px;
+  color: #ffffff;
+  font: 600 16px/1.3 'Space Grotesk', system-ui, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 10px;
+  background: rgba(10, 14, 19, 0.82);
+}
+
+.crosshair-label small {
+  color: rgba(255, 255, 255, 0.75);
+  font: 400 13px/1.35 system-ui, sans-serif;
+}
+
+.crosshair-label.is-low {
+  top: auto;
+  bottom: 26px;
+}
+
+/* Up close to the cork board the view stays still and the mouse moves the dot over it. */
+.crosshair.is-close-up .crosshair-dot,
+.crosshair.is-close-up .crosshair-label {
+  translate: var(--aim-x, 0) var(--aim-y, 0);
+}
+
+.crosshair-hint {
+  position: absolute;
+  bottom: 22px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  color: rgba(255, 255, 255, 0.88);
+  font: 400 14px/1.5 system-ui, sans-serif;
+  text-align: center;
+  border-radius: 10px;
+  background: rgba(10, 14, 19, 0.72);
+}
+
+.crosshair-hint kbd {
+  display: inline-block;
+  min-width: 22px;
+  margin: 0 1px;
+  padding: 0 6px;
+  color: #ffffff;
+  font: 600 12px/20px system-ui, sans-serif;
+  text-align: center;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.18);
+}

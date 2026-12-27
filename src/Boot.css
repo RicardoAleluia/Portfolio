@@ -1,0 +1,383 @@
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 45%, #0a1219 0%, #04060a 65%);
+  color: #e6f8ff;
+  font: 500 12px/1.6 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  transition: opacity 0.6s ease 0.1s;
+}
+
+/* While loading, the system's own pointer: ours is drawn by the page, and the page is busy. */
+html.is-booting,
+html.is-booting * {
+  cursor: default !important;
+}
+
+html.is-booting .cursor,
+html.is-booting .stage {
+  visibility: hidden;
+}
+
+/* --- The holographic corridor: floor, ceiling and walls of grid, drifting towards the viewer. Each plane stays
+   still, fading into the distance, and the grid slides inside it. --- */
+.boot-room {
+  position: absolute;
+  inset: 0;
+  perspective: 560px;
+  animation: boot-fade 1.2s ease both;
+}
+
+@keyframes boot-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.boot-plane {
+  position: absolute;
+  overflow: hidden;
+}
+
+.boot-plane i {
+  --grid: rgba(var(--holo), 0.22);
+  position: absolute;
+  inset: -90px;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 90px 90px;
+  will-change: transform;
+}
+
+.boot-floor,
+.boot-ceiling {
+  left: 0;
+  width: 100%;
+  height: 1800px;
+}
+
+.boot-floor {
+  top: 100%;
+  transform-origin: 50% 0;
+  transform: rotateX(-90deg);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+}
+
+.boot-ceiling {
+  bottom: 100%;
+  transform-origin: 50% 100%;
+  transform: rotateX(90deg);
+  mask-image: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+}
+
+.boot-left,
+.boot-right {
+  top: 0;
+  width: 1800px;
+  height: 100%;
+}
+
+.boot-left {
+  right: 100%;
+  transform-origin: 100% 50%;
+  transform: rotateY(-90deg);
+  mask-image: linear-gradient(to left, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+}
+
+.boot-right {
+  left: 100%;
+  transform-origin: 0 50%;
+  transform: rotateY(90deg);
+  mask-image: linear-gradient(to right, #000 0%, rgba(0, 0, 0, 0.45) 45%, transparent 100%);
+}
+
+.boot-floor i {
+  animation: boot-drift-up 3s linear infinite;
+}
+
+.boot-ceiling i {
+  animation: boot-drift-down 3s linear infinite;
+}
+
+.boot-left i {
+  animation: boot-drift-right 3s linear infinite;
+}
+
+.boot-right i {
+  animation: boot-drift-left 3s linear infinite;
+}
+
+@keyframes boot-drift-up {
+  to {
+    transform: translateY(-90px);
+  }
+}
+
+@keyframes boot-drift-down {
+  to {
+    transform: translateY(90px);
+  }
+}
+
+@keyframes boot-drift-right {
+  to {
+    transform: translateX(90px);
+  }
+}
+
+@keyframes boot-drift-left {
+  to {
+    transform: translateX(-90px);
+  }
+}
+
+/* A scan line running down the screen. */
+.boot-sweep {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -20%;
+  height: 18%;
+  background: linear-gradient(to bottom, transparent, rgba(var(--holo), 0.07) 70%, rgba(var(--holo), 0.22) 99%, transparent);
+  animation: boot-sweep 4.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  pointer-events: none;
+}
+
+@keyframes boot-sweep {
+  to {
+    transform: translateY(700%);
+  }
+}
+
+/* --- The middle --- */
+.boot-center {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(760px, calc(100vw - 40px));
+  text-align: center;
+  animation: boot-in 1s cubic-bezier(0.2, 0.8, 0.2, 1) 0.2s both;
+}
+
+@keyframes boot-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.boot-kicker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: rgba(var(--holo), 0.95);
+  font-size: 11px;
+  letter-spacing: 0.6em;
+  margin-right: -0.6em;
+}
+
+.boot-kicker-line {
+  width: 46px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(var(--holo), 0.9));
+}
+
+.boot-kicker-line:last-child {
+  background: linear-gradient(270deg, transparent, rgba(var(--holo), 0.9));
+}
+
+.boot-name {
+  margin: 18px 0 0;
+  font: 700 clamp(20px, 3.6vw, 40px) / 1.15 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  margin-right: -0.14em;
+  white-space: pre-wrap;
+  color: #f2fbff;
+  text-shadow: 0 0 14px rgba(var(--holo), 0.6);
+}
+
+.boot-name span {
+  display: inline-block;
+  min-width: 0.3em;
+  animation: boot-letter 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes boot-letter {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+}
+
+.boot-role {
+  margin-top: 8px;
+  color: rgba(var(--holo), 0.9);
+  letter-spacing: 0.34em;
+  margin-right: -0.34em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+}
+
+/* Progress: two beams run in from the ends of the line and meet in the middle. */
+.boot-beam {
+  position: relative;
+  width: min(560px, 80vw);
+  height: 2px;
+  margin-top: 40px;
+}
+
+.boot-beam-track {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(var(--holo), 0.16) 12%, rgba(var(--holo), 0.16) 88%, transparent);
+}
+
+/* (Each half shows as much of its beam as has run in.) */
+.boot-beam-half {
+  position: absolute;
+  left: 0;
+  top: -14px;
+  width: 50%;
+  height: 30px;
+  overflow: hidden;
+}
+
+.boot-beam-half.is-right {
+  left: 50%;
+  transform: scaleX(-1);
+}
+
+.boot-beam-run {
+  position: absolute;
+  inset: 0;
+  transition: transform 0.9s cubic-bezier(0.25, 0.7, 0.3, 1);
+  will-change: transform;
+}
+
+.boot-beam-run::before {
+  content: '';
+  position: absolute;
+  top: 14px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(var(--holo), 0.15), rgba(var(--holo), 1) 85%, #ffffff);
+}
+
+.boot-beam-run::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 18%, rgba(var(--holo), 0.85) 32%, transparent 70%);
+  animation: boot-head 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes boot-head {
+  from {
+    opacity: 0.6;
+  }
+}
+
+.boot-beam-flash {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 10%, rgba(var(--holo), 0.8) 30%, transparent 70%);
+  opacity: 0;
+  transform: scale(0.2);
+}
+
+.boot.is-ready .boot-beam-flash {
+  animation: boot-flash 0.7s ease-out forwards;
+}
+
+@keyframes boot-flash {
+  30% {
+    opacity: 1;
+    transform: scale(2.4);
+  }
+  to {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+}
+
+.boot-pct {
+  margin-top: 18px;
+  font: 300 30px/1 'Space Grotesk', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+  color: #ffffff;
+}
+
+.boot-pct small {
+  margin-left: 4px;
+  font-size: 0.42em;
+  color: rgba(var(--holo), 1);
+  vertical-align: super;
+}
+
+.boot-doing {
+  margin: 16px 0 0;
+  color: rgba(214, 238, 248, 0.85);
+  font: 500 15px/1.4 'Space Grotesk', system-ui, sans-serif;
+  animation: boot-doing 0.35s ease both;
+}
+
+@keyframes boot-doing {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Leaving: the meeting point opens into a line of light across the screen, then all dissolves. */
+.boot.is-leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot.is-leaving .boot-beam-flash {
+  animation: boot-open 0.8s cubic-bezier(0.5, 0, 0.2, 1) forwards;
+}
+
+@keyframes boot-open {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0.9;
+    transform: scale(60, 0.4);
+  }
+}
+
+.boot.is-leaving .boot-center {
+  transform: scale(1.08);
+  transition: transform 0.9s cubic-bezier(0.5, 0, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boot-room,
+  .boot-plane i,
+  .boot-sweep,
+  .boot-center,
+  .boot-beam-run::after,
+  .boot-name span,
+  .boot-doing {
+    animation: none;
+  }
+}

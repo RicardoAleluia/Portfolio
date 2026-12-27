@@ -1,0 +1,86 @@
+.holo-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Anchored at its bottom centre to a point just above the hologram. */
+.holo-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 220px;
+  padding: 7px 12px 8px;
+  visibility: hidden;
+  opacity: 0;
+  color: #e6f8ff;
+  font: 500 11px/1.35 'JetBrains Mono', ui-monospace, monospace;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(10, 22, 32, 0.82), rgba(4, 9, 14, 0.88));
+  border: 1px solid rgba(var(--holo), 0.45);
+  box-shadow: 0 0 14px rgba(var(--holo), 0.15);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  cursor: pointer;
+  will-change: transform;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background 0.2s;
+}
+
+.holo-label::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 1px;
+  height: 8px;
+  background: rgba(var(--holo), 0.7);
+}
+
+.holo-label-meta {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(var(--holo), 1);
+}
+
+.holo-label-title {
+  font: 600 15px/1.15 'Space Grotesk', system-ui, sans-serif;
+  color: #ffffff;
+  text-shadow: 0 0 8px rgba(var(--holo), 0.6);
+}
+
+.holo-label-summary,
+.holo-label-cta {
+  display: none;
+}
+
+.holo-label.is-hover,
+.holo-label:focus-visible {
+  border-color: rgba(var(--holo), 0.95);
+  box-shadow: 0 0 22px rgba(var(--holo), 0.35);
+  outline: none;
+}
+
+.holo-label.is-hover .holo-label-summary,
+.holo-label:focus-visible .holo-label-summary {
+  display: block;
+  margin-top: 4px;
+  color: rgba(230, 248, 255, 0.85);
+}
+
+.holo-label.is-hover .holo-label-cta,
+.holo-label:focus-visible .holo-label-cta {
+  display: block;
+  margin-top: 4px;
+  letter-spacing: 0.15em;
+  color: #ffffff;
+}

@@ -1,0 +1,17 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/textures/*
+  Cache-Control: public, max-age=86400
+/city/*
+  Cache-Control: public, max-age=86400
+/hand/*
+  Cache-Control: public, max-age=86400
+/pc/*
+  Cache-Control: public, max-age=86400
+/sounds/*
+  Cache-Control: public, max-age=86400
+/video/*
+  Cache-Control: public, max-age=86400

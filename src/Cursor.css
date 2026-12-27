@@ -1,0 +1,111 @@
+html.has-cursor,
+html.has-cursor * {
+  cursor: none !important;
+}
+
+/* Inside the computer's desktop it's a normal PC: the normal arrow comes back. */
+html.has-cursor .desk-backdrop,
+html.has-cursor .desk-backdrop *,
+html.has-cursor .sheet-over,
+html.has-cursor .sheet-over * {
+  cursor: default !important;
+}
+
+html.has-cursor .desk-backdrop input,
+html.has-cursor .desk-backdrop a,
+html.has-cursor .sheet a,
+html.has-cursor .sheet a *,
+html.has-cursor .sheet button,
+html.has-cursor .sheet button * {
+  cursor: auto !important;
+}
+
+html.is-desktop .cursor {
+  display: none;
+}
+
+.cursor {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.cursor > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+.cursor-dot {
+  width: 0;
+  height: 0;
+}
+
+.cursor-dot::before {
+  content: '';
+  position: absolute;
+  left: -2.5px;
+  top: -2.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 8px 2px rgba(var(--holo), 0.9);
+}
+
+.cursor-trail::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(var(--holo), 1);
+  transform: scale(var(--s));
+  box-shadow: 0 0 6px rgba(var(--holo), 0.8);
+}
+
+/* Reticle: a ring with four ticks. */
+.cursor-ring i {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(var(--holo), 0.7);
+  border-radius: 50%;
+  transition:
+    transform 0.25s ease,
+    border-color 0.25s ease,
+    opacity 0.2s;
+  background:
+    linear-gradient(rgba(var(--holo), 0.9), rgba(var(--holo), 0.9)) 50% 0 / 1px 6px no-repeat,
+    linear-gradient(rgba(var(--holo), 0.9), rgba(var(--holo), 0.9)) 50% 100% / 1px 6px no-repeat,
+    linear-gradient(rgba(var(--holo), 0.9), rgba(var(--holo), 0.9)) 0 50% / 6px 1px no-repeat,
+    linear-gradient(rgba(var(--holo), 0.9), rgba(var(--holo), 0.9)) 100% 50% / 6px 1px no-repeat;
+}
+
+.cursor-ring.is-hot i {
+  transform: scale(1.5) rotate(45deg);
+  border-color: #ffffff;
+}
+
+.cursor-ring.is-text i {
+  opacity: 0;
+}
+
+.cursor-ring.is-pulse i {
+  animation: cursor-pulse 0.35s ease-out;
+}
+
+@keyframes cursor-pulse {
+  0% {
+    transform: scale(0.6);
+  }
+  100% {
+    transform: scale(1);
+  }
+}

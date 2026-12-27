@@ -1,0 +1,158 @@
+.stage3d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+
+.stage3d.is-on {
+  opacity: 1;
+}
+
+.stage3d-world {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform-style: preserve-3d;
+}
+
+.stage-node {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+}
+
+/* Section titles float near the ceiling, facing the camera. */
+.stage-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 0.008);
+  white-space: nowrap;
+  text-align: center;
+  color: #e6f8ff;
+  text-shadow:
+    0 0 calc(var(--u) * 0.01) rgba(var(--holo), 0.9),
+    0 0 calc(var(--u) * 0.04) rgba(var(--holo), 0.45);
+}
+
+.stage-kicker {
+  font: 500 calc(var(--u) * 0.022) / 1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: rgba(var(--holo), 1);
+}
+
+.stage-heading {
+  font: 700 calc(var(--u) * 0.085) / 1 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.stage-title.is-intro .stage-heading {
+  font-size: calc(var(--u) * 0.085);
+}
+
+/* The name at the back only appears once the robot has materialised and said hello. */
+.stage-title.is-intro > span {
+  opacity: 0;
+}
+
+.stage3d.is-on .stage-title.is-intro > span {
+  animation: intro-title 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) 2.6s both;
+}
+
+.stage3d.is-on .stage-title.is-intro > .stage-kicker {
+  animation-delay: 3.1s;
+}
+
+@keyframes intro-title {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    letter-spacing: 0.3em;
+  }
+  60% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage3d.is-on .stage-title.is-intro > span {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ENTRAR: the name breaks up like a hologram losing signal and wipes away top-down. */
+.stage3d.is-on.is-gone .stage-title.is-intro > span {
+  animation: title-out 1.3s steps(1, end) 0s both, title-wipe 1.3s cubic-bezier(0.5, 0, 0.8, 0.4) both;
+}
+
+.stage3d.is-on.is-gone .stage-title.is-intro > .stage-kicker {
+  animation-delay: 0.15s;
+}
+
+@keyframes title-out {
+  0% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0.35;
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(calc(var(--u) * 0.006)) skewX(-10deg);
+  }
+  24% {
+    opacity: 0.55;
+    transform: none;
+  }
+  34% {
+    opacity: 0.9;
+    transform: translateX(calc(var(--u) * -0.004));
+  }
+  46% {
+    opacity: 0.3;
+    transform: none;
+  }
+  60% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes title-wipe {
+  0% {
+    clip-path: inset(0 0 0 0);
+    filter: blur(0);
+    letter-spacing: 0.02em;
+  }
+  100% {
+    clip-path: inset(100% 0 0 0);
+    filter: blur(5px);
+    letter-spacing: 0.25em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage3d.is-on.is-gone .stage-title.is-intro > span {
+    animation: none;
+    opacity: 0;
+  }
+}

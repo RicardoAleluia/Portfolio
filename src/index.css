@@ -1,0 +1,156 @@
+:root {
+  /* Holographic accent as an RGB triplet, so every component can use rgba(var(--holo), a). */
+  --holo: 125, 211, 252;
+  color-scheme: dark;
+}
+
+html.is-alert {
+  --holo: 248, 113, 113;
+}
+
+html {
+  scroll-snap-type: y proximity;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
+html.is-locked {
+  overflow: hidden;
+}
+
+html,
+body {
+  margin: 0;
+  background: #0b0b0e;
+}
+
+body {
+  overscroll-behavior: none;
+}
+
+.scroll-step {
+  height: 100vh;
+  scroll-snap-align: start;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* Subtle permanent scanlines plus a slow sweeping bar. */
+.scanlines {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+
+.scanlines::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 18vh;
+  background: linear-gradient(180deg, transparent, rgba(var(--holo), 0.035), transparent);
+  animation: scan-sweep 7s linear infinite;
+}
+
+/* Portal transition: RGB split, tearing and scanline burst. */
+.glitch {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(var(--holo), 0.12) 0 2px, transparent 2px 4px),
+    linear-gradient(90deg, rgba(255, 0, 80, 0.08), transparent 30%, transparent 70%, rgba(0, 200, 255, 0.08));
+  animation: glitch 0.7s steps(7) both;
+}
+
+.matrix {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: #000000;
+  pointer-events: none;
+  animation: matrix-fade 6.5s ease both;
+}
+
+.matrix canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.matrix-text {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #c8ffe0;
+  font: 600 22px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.2em;
+  text-shadow: 0 0 14px #35ff8a;
+}
+
+@keyframes scan-sweep {
+  from {
+    top: -18vh;
+  }
+  to {
+    top: 100vh;
+  }
+}
+
+@keyframes glitch {
+  0% {
+    opacity: 1;
+    clip-path: inset(10% 0 70% 0);
+    transform: translateX(-12px);
+  }
+  20% {
+    clip-path: inset(60% 0 15% 0);
+    transform: translateX(10px);
+  }
+  40% {
+    clip-path: inset(30% 0 40% 0);
+    transform: translateX(-6px);
+  }
+  60% {
+    clip-path: inset(0 0 0 0);
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes matrix-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  8%,
+  88% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-snap-type: none;
+  }
+
+  .scanlines::after,
+  .glitch {
+    animation: none;
+    display: none;
+  }
+}

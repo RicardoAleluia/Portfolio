@@ -1,0 +1,331 @@
+import * as THREE from 'three';
+
+// The entrance title. Two holographic beams shoot out of projectors on the left and right walls,
+// meet in the middle with a flash, and from there their heads run back out, writing
+// "PORTFOLIO" and the name between them. The beams then dim to a shimmer, ENTRAR is written below in
+// the same light (the page lays its real button over it), and all of it hangs in the air until that
+// is pressed (vanish), when it flickers out.
+
+const HOLO = new THREE.Color('#5fd4ff');
+const NAME = 'Ricardo Miguel Brás Aleluia';
+
+// The words, drawn as a hologram (pale core, cyan glow) on a transparent canvas, 4:1.
+const paintTitle = canvas => {
+  const g = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  g.clearRect(0, 0, w, h);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const line = (text, font, spacing, y, glow) => {
+    g.font = font;
+    g.letterSpacing = spacing;
+    g.shadowColor = 'rgba(95, 212, 255, 0.95)';
+    g.shadowBlur = glow;
+    g.fillStyle = '#d9f6ff';
+    // Twice: the second pass brightens the glow round the strokes.
+    g.fillText(text, w / 2, y);
+    g.shadowBlur = glow * 0.35;
+    g.fillText(text, w / 2, y);
+  };
+  line('PORTFOLIO', `700 ${Math.round(h * 0.46)}px "Space Grotesk", system-ui, sans-serif`, `${Math.round(h * 0.06)}px`, h * 0.38, h * 0.09);
+  line(NAME.toUpperCase(), `500 ${Math.round(h * 0.12)}px "Space Grotesk", system-ui, sans-serif`, `${Math.round(h * 0.035)}px`, h * 0.79, h * 0.04);
+  // A fine rule between the two lines.
+  g.shadowBlur = h * 0.02;
+  g.fillStyle = 'rgba(160, 230, 255, 0.8)';
+  g.fillRect(w * 0.3, h * 0.645, w * 0.4, Math.max(1, h * 0.004));
+};
+
+// ENTRAR, between two corner brackets, 4:1.
+const paintEnter = canvas => {
+  const g = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  g.clearRect(0, 0, w, h);
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(95, 212, 255, 0.95)';
+  g.fillStyle = g.strokeStyle = '#d9f6ff';
+  g.font = `700 ${Math.round(h * 0.4)}px "Space Grotesk", system-ui, sans-serif`;
+  g.letterSpacing = `${Math.round(h * 0.13)}px`;
+  g.lineWidth = h * 0.014;
+  // (Half the spacing to the right: it's also added after the last letter.)
+  [0.09, 0.03].forEach(glow => {
+    g.shadowBlur = h * glow;
+    g.fillText('ENTRAR', w / 2 + h * 0.065, h * 0.52);
+    [-1, 1].forEach(side => {
+      const x = w / 2 + side * w * 0.44;
+      g.beginPath();
+      g.moveTo(x - side * h * 0.16, h * 0.16);
+      g.lineTo(x, h * 0.16);
+      g.lineTo(x, h * 0.84);
+      g.lineTo(x - side * h * 0.16, h * 0.84);
+      g.stroke();
+    });
+  });
+};
+
+const textVertex = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+// Revealed outwards from the middle (uReveal: how far, 0..1 of the half width), a hot edge where the
+// beams' heads are writing, scanlines, a little flicker and now and then a sideways glitch.
+const textFragment = /* glsl */ `
+uniform sampler2D uMap;
+uniform float uReveal;
+uniform float uTime;
+uniform float uOpacity;
+uniform vec3 uColor;
+uniform float uLines;
+varying vec2 vUv;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  vec2 uv = vUv;
+  float band = step(0.985, hash(vec2(floor(uv.y * 24.0), floor(uTime * 9.0))));
+  uv.x += band * (hash(vec2(uTime, uv.y)) - 0.5) * 0.02;
+  vec4 tex = texture2D(uMap, uv);
+  float d = abs(uv.x - 0.5) * 2.0;
+  float grain = hash(floor(uv * vec2(420.0, 105.0)) + floor(uTime * 20.0));
+  float shown = smoothstep(0.0, 0.015, uReveal - d - (grain - 0.5) * 0.025) * step(0.001, uReveal);
+  float edge = exp(-pow((d - uReveal) / 0.018, 2.0)) * step(0.001, uReveal) * step(uReveal, 0.999);
+  float scan = 0.78 + 0.22 * sin(uv.y * uLines - uTime * 7.0);
+  float flick = 0.93 + 0.07 * sin(uTime * 37.0) * sin(uTime * 11.0);
+  vec3 col = tex.rgb * tex.a * shown * scan * flick;
+  col += (uColor * 2.2 + 0.6) * edge * smoothstep(0.02, 0.4, tex.a);
+  gl_FragColor = vec4(col * uOpacity, 1.0);
+}`;
+
+// The beams: uv.x along (0 at the projector, 1 at the head), uv.y across.
+const beamFragment = /* glsl */ `
+uniform float uTime;
+uniform float uOpacity;
+uniform vec3 uColor;
+uniform float uCore;
+varying vec2 vUv;
+void main() {
+  float across = abs(vUv.y - 0.5) * 2.0;
+  float body = uCore > 0.5 ? exp(-across * across * 6.0) : (1.0 - across) * 0.55;
+  float flow = 0.7 + 0.3 * sin(vUv.x * 60.0 - uTime * 24.0);
+  float lines = uCore > 0.5 ? 1.0 : 0.65 + 0.35 * step(0.5, fract(vUv.y * 18.0 + vUv.x * 2.0 - uTime * 1.5));
+  float toward = mix(0.35, 1.0, vUv.x);
+  vec3 col = (uColor + (uCore > 0.5 ? 0.7 : 0.0)) * body * flow * lines * toward;
+  gl_FragColor = vec4(col * uOpacity, 1.0);
+}`;
+
+const glowTexture = () => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  // Light on black (it is added, so black adds nothing).
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, '#ffffff');
+  r.addColorStop(0.12, '#bfeeff');
+  r.addColorStop(0.3, '#1f5a73');
+  r.addColorStop(0.6, '#06161d');
+  r.addColorStop(1, '#000000');
+  g.fillStyle = r;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const smooth = (a, b, v) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+// Timeline (seconds after start).
+const TRAVEL = [0.3, 1.4]; // the beams cross the room
+const MEET = 1.4; // they meet: flash
+const WRITE = [1.6, 3.6]; // their heads run back out, writing
+const SETTLE = [3.6, 4.6]; // the beams dim
+const ENTER = [3.2, 4.1]; // ENTRAR is written
+
+export function buildTitleBeams() {
+  const group = new THREE.Group();
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 512;
+  paintTitle(canvas);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const enterCanvas = document.createElement('canvas');
+  enterCanvas.width = 1024;
+  enterCanvas.height = 256;
+  paintEnter(enterCanvas);
+  const enterMap = new THREE.CanvasTexture(enterCanvas);
+  enterMap.colorSpace = THREE.SRGBColorSpace;
+  enterMap.anisotropy = 4;
+  // Redraw once the fonts are in.
+  document.fonts?.ready.then(() => {
+    paintTitle(canvas);
+    paintEnter(enterCanvas);
+    map.needsUpdate = enterMap.needsUpdate = true;
+  });
+
+  // Pure light: added to what is there, leaving the canvas's alpha alone (it lies over the room).
+  const additive = {
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor
+  };
+  const wordsMaterial = (texture, lines) =>
+    new THREE.ShaderMaterial({
+      ...additive,
+      uniforms: { uMap: { value: texture }, uReveal: { value: 0 }, uTime: { value: 0 }, uOpacity: { value: 1 }, uColor: { value: HOLO }, uLines: { value: lines } },
+      vertexShader: textVertex,
+      fragmentShader: textFragment
+    });
+  const textMaterial = wordsMaterial(map, 520);
+  const enterMaterial = wordsMaterial(enterMap, 170);
+  const text = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.25), textMaterial);
+  text.renderOrder = 10;
+  group.add(text);
+  const enter = new THREE.Mesh(text.geometry, enterMaterial);
+  enter.renderOrder = 10;
+  group.add(enter);
+  let enterHover = 0;
+
+  const beamMaterial = core =>
+    new THREE.ShaderMaterial({
+      ...additive,
+      side: THREE.DoubleSide,
+      uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uColor: { value: HOLO }, uCore: { value: core ? 1 : 0 } },
+      vertexShader: textVertex,
+      fragmentShader: beamFragment
+    });
+  // Each side: a fan (projector → the column being written) and a bright core line inside it.
+  const quad = () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 1, 0, 1, 1]), 2));
+    g.setIndex([0, 2, 1, 1, 2, 3]);
+    return g;
+  };
+  const fanMaterial = beamMaterial(false);
+  const coreMaterial = beamMaterial(true);
+  const glow = glowTexture();
+  const sprite = scale => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: HOLO, ...additive }));
+    s.scale.setScalar(scale);
+    s.renderOrder = 12;
+    group.add(s);
+    return s;
+  };
+  const sides = [-1, 1].map(side => {
+    const fan = new THREE.Mesh(quad(), fanMaterial);
+    const core = new THREE.Mesh(quad(), coreMaterial);
+    fan.renderOrder = core.renderOrder = 11;
+    fan.frustumCulled = core.frustumCulled = false;
+    group.add(fan, core);
+    // The projector on the wall: a ring of light and its glow.
+    const lens = new THREE.Mesh(new THREE.RingGeometry(0.008, 0.012, 32), new THREE.MeshBasicMaterial({ color: HOLO, ...additive, side: THREE.DoubleSide }));
+    lens.rotation.y = Math.PI / 2;
+    group.add(lens);
+    return { side, fan, core, lens, emitter: sprite(0.09), head: sprite(0.07) };
+  });
+  const flash = sprite(0.1);
+
+  const setQuad = (mesh, ax, ay0, ay1, bx, by0, by1, z) => {
+    const p = mesh.geometry.attributes.position;
+    p.setXYZ(0, ax, ay0, z);
+    p.setXYZ(1, ax, ay1, z);
+    p.setXYZ(2, bx, by0, z);
+    p.setXYZ(3, bx, by1, z);
+    p.needsUpdate = true;
+  };
+
+  // Sprites and lenses fade by darkening (their light is added).
+  const dim = (material, k) => {
+    material.color.copy(HOLO).multiplyScalar(Math.max(0, k));
+    material.opacity = 1;
+  };
+
+  // `t`: seconds since the title started (negative: not yet); `aspect`: the room's width (the walls
+  // are at ±aspect/2); `depth`: how far into the room the words hang (world z); `out`: 0..1 as
+  // ENTRAR takes it away; `hover`: the pointer (or the keyboard's focus) is on ENTRAR.
+  const update = ({ t, time, aspect, depth = -0.55, out = 0, reduce = false, hover = false }) => {
+    group.visible = t >= 0 && out < 1;
+    if (!group.visible) return;
+    if (reduce) t = 99;
+    const width = Math.min(aspect * 0.78, 1.5);
+    const height = width / 4;
+    const y = 0.21;
+    const z = depth;
+    const wall = aspect / 2 - 0.004;
+    text.scale.set(width, width, 1);
+    text.position.set(0, y, z);
+
+    const travel = smooth(TRAVEL[0], TRAVEL[1], t);
+    const write = smooth(WRITE[0], WRITE[1], t);
+    const settle = smooth(SETTLE[0], SETTLE[1], t);
+    const outFlicker = out > 0 ? (Math.sin(time * 61) > -0.2 ? 1 : 0.25) : 1;
+    const fade = (1 - out) * outFlicker;
+    textMaterial.uniforms.uReveal.value = Math.max(0, write * 1.02 - out * 1.02);
+    textMaterial.uniforms.uTime.value = time;
+    textMaterial.uniforms.uOpacity.value = fade;
+
+    // ENTRAR, under the words once they're written; it breathes, and lights up under the pointer.
+    enterHover += ((hover ? 1 : 0) - enterHover) * 0.18;
+    const enterWidth = Math.min(width * 0.46, 0.5) * (1 + 0.05 * enterHover);
+    enter.scale.set(enterWidth, enterWidth, 1);
+    enter.position.set(0, y - height / 2 - 0.13, z);
+    enterMaterial.uniforms.uReveal.value = Math.max(0, smooth(ENTER[0], ENTER[1], t) * 1.02 - out * 1.02);
+    enterMaterial.uniforms.uTime.value = time;
+    enterMaterial.uniforms.uOpacity.value = fade * (1.15 + 0.15 * Math.sin(time * 2.6) + 1.1 * enterHover);
+
+    // Where the heads are: from the walls to the middle, then back out along the words.
+    const reach = (width / 2) * write;
+    const headX = t < WRITE[0] ? wall * (1 - travel) : reach;
+    // The fan opens to the height of the words while it writes.
+    const open = smooth(MEET, WRITE[0] + 0.2, t) * (1 - 0.15 * settle);
+    const beam = clamp01((t - TRAVEL[0]) / 0.15) * (1 - 0.82 * settle) * fade;
+    fanMaterial.uniforms.uOpacity.value = beam * 0.5;
+    coreMaterial.uniforms.uOpacity.value = beam;
+    fanMaterial.uniforms.uTime.value = coreMaterial.uniforms.uTime.value = time;
+    sides.forEach(({ side, fan, core, lens, emitter, head }) => {
+      const ex = side * wall;
+      const hx = side * headX;
+      const halfH = (height / 2) * 0.9 * open + 0.004;
+      setQuad(fan, ex, y - 0.012, y + 0.012, hx, y - halfH, y + halfH, z);
+      setQuad(core, ex, y - 0.0035, y + 0.0035, hx, y - 0.002, y + 0.002, z);
+      lens.position.set(ex, y, z);
+      dim(lens.material, fade * (0.6 + 0.4 * Math.sin(time * 5 + side)));
+      emitter.position.set(ex, y, z);
+      dim(emitter.material, clamp01(t / TRAVEL[0]) * fade * (0.75 + 0.25 * Math.sin(time * 9 + side)));
+      head.position.set(hx, y, z);
+      dim(head.material, beam * (t < WRITE[1] ? 1 : 0.4) * (0.8 + 0.2 * Math.sin(time * 40 + side * 2)));
+      head.scale.setScalar(0.05 + open * 0.05);
+    });
+    // The flash where they meet.
+    const f = Math.exp(-(((t - MEET) / 0.18) ** 2));
+    flash.position.set(0, y, z);
+    flash.scale.setScalar(0.08 + f * 0.5);
+    dim(flash.material, f * fade);
+  };
+
+  const dispose = () => {
+    group.traverse(o => {
+      o.geometry?.dispose();
+      if (o.material && o.material !== textMaterial && o.material !== enterMaterial) o.material.dispose();
+    });
+    [textMaterial, enterMaterial, fanMaterial, coreMaterial].forEach(m => m.dispose());
+    map.dispose();
+    enterMap.dispose();
+    glow.dispose();
+  };
+
+  return { group, enter, update, dispose };
+}

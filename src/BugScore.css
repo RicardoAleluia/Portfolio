@@ -1,0 +1,390 @@
+/* Live HUD while the bug game runs: top centre, under the HUD buttons line. */
+.bug-hud {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  transform: translateX(-50%);
+  color: #ffe1e1;
+  font: 600 12px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.1em;
+  border: 1px solid rgba(255, 107, 107, 0.6);
+  border-radius: 4px;
+  background: rgba(20, 6, 8, 0.82);
+  box-shadow: 0 0 18px rgba(255, 107, 107, 0.3);
+  pointer-events: none;
+}
+
+.bug-hud-label {
+  color: rgba(255, 180, 180, 0.8);
+}
+
+.bug-hud-score {
+  min-width: 5ch;
+  color: #ffffff;
+  font-size: 18px;
+  text-shadow: 0 0 10px rgba(255, 107, 107, 0.9);
+}
+
+.bug-hud-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 107, 107, 0.5);
+}
+
+.bug-hud-lives {
+  color: #ff6b6b;
+  font-size: 14px;
+  letter-spacing: 0.15em;
+}
+
+.bug-hud-combo {
+  padding: 3px 6px;
+  color: #1a0505;
+  background: #ffd166;
+  border-radius: 2px;
+}
+
+.bug-hud-pop {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  color: #ffd166;
+  font-size: 14px;
+  animation: bug-pop 0.8s ease-out both;
+}
+
+@keyframes bug-pop {
+  from {
+    opacity: 1;
+    transform: translate(-50%, 4px);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, 26px);
+  }
+}
+
+/* End-of-game high-score board. */
+.bug-board {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 35;
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px 20px 18px;
+  transform: translate(-50%, -50%);
+  color: #ffe9e9;
+  font: 500 13px/1.5 'JetBrains Mono', ui-monospace, monospace;
+  border: 1px solid rgba(255, 107, 107, 0.7);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 107, 107, 0.04) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(30, 8, 10, 0.95), rgba(10, 4, 6, 0.96));
+  box-shadow: 0 0 40px rgba(255, 107, 107, 0.3);
+  animation: bug-board-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.bug-board header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: #ff8f8f;
+}
+
+.bug-board button {
+  border: 0;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bug-board-score {
+  margin: 10px 0 0;
+  color: #ffffff;
+  font: 700 38px/1 'Space Grotesk', system-ui, sans-serif;
+  text-shadow: 0 0 16px rgba(255, 107, 107, 0.8);
+}
+
+.bug-board-score small {
+  font: 500 13px 'JetBrains Mono', monospace;
+  color: #ffb3b3;
+}
+
+.bug-board-detail {
+  margin: 6px 0 12px;
+  color: rgba(255, 220, 220, 0.75);
+  font-size: 12px;
+}
+
+.bug-board-form label {
+  display: block;
+  margin-bottom: 6px;
+  color: #ffd166;
+}
+
+.bug-board-form div {
+  display: flex;
+  gap: 8px;
+}
+
+.bug-board-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  color: #ffffff;
+  font: inherit;
+  border: 1px solid rgba(255, 107, 107, 0.6);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.4);
+  outline: none;
+}
+
+.bug-board-form input:focus {
+  box-shadow: 0 0 10px rgba(255, 107, 107, 0.5);
+}
+
+.bug-board-form button {
+  padding: 0 12px;
+  border: 1px solid rgba(255, 107, 107, 0.6);
+  border-radius: 3px;
+}
+
+.bug-board-list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgba(255, 107, 107, 0.3);
+}
+
+.bug-board-list li {
+  display: grid;
+  grid-template-columns: 3ch 1fr auto;
+  gap: 10px;
+  padding: 5px 2px;
+  border-bottom: 1px solid rgba(255, 107, 107, 0.12);
+}
+
+.bug-board-list .rank {
+  color: rgba(255, 180, 180, 0.6);
+}
+
+.bug-board-list .pts {
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.bug-board-list li.is-you {
+  color: #ffd166;
+  background: rgba(255, 209, 102, 0.08);
+}
+
+.bug-board-list li.is-empty {
+  display: block;
+  color: rgba(255, 220, 220, 0.6);
+}
+
+.bug-board footer {
+  margin-top: 14px;
+  text-align: center;
+}
+
+@keyframes bug-board-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bug-board,
+  .bug-hud-pop {
+    animation: none;
+  }
+}
+
+/* 3 · 2 · 1 before the bugs come. */
+.bug-countdown {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 30;
+  color: #ffffff;
+  font: 700 min(30vh, 220px) / 1 'Space Grotesk', system-ui, sans-serif;
+  text-shadow:
+    0 0 30px rgba(255, 107, 107, 0.9),
+    0 0 80px rgba(255, 107, 107, 0.5);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: bug-count 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes bug-count {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.8);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+}
+
+/* Out in space, between games: the way back into the game, and how to move around. */
+.bug-dock {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+  font: 500 11px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  animation: bug-dock-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.bug-dock button {
+  padding: 9px 20px;
+  color: #ffffff;
+  font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.16em;
+  border: 1px solid rgba(255, 107, 107, 0.75);
+  border-radius: 4px;
+  background: rgba(30, 8, 10, 0.85);
+  box-shadow: 0 0 18px rgba(255, 107, 107, 0.35);
+  cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.bug-dock button:hover,
+.bug-dock button:focus-visible {
+  background: rgba(70, 14, 18, 0.95);
+  box-shadow: 0 0 28px rgba(255, 107, 107, 0.6);
+  outline: none;
+}
+
+.bug-dock-keys {
+  color: rgba(200, 230, 255, 0.7);
+  text-shadow: 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+.bug-dock-keys kbd {
+  padding: 1px 5px;
+  color: #dff3ff;
+  font: inherit;
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  border-radius: 3px;
+  background: rgba(8, 18, 28, 0.7);
+}
+
+@keyframes bug-dock-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bug-dock {
+    animation: none;
+  }
+}
+/* Leave the game half-way: top centre, under the live score. */
+.bug-quit {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  color: #ffd9d9;
+  font: 600 11px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  border-radius: 4px;
+  background: rgba(20, 6, 8, 0.7);
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.bug-quit:hover,
+.bug-quit:focus-visible {
+  border-color: rgba(255, 107, 107, 0.9);
+  background: rgba(60, 12, 16, 0.9);
+  outline: none;
+}
+
+.bug-quit kbd {
+  padding: 1px 4px;
+  font: inherit;
+  font-size: 10px;
+  color: rgba(255, 200, 200, 0.75);
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  border-radius: 3px;
+}
+/* "Sair da sala": painted on the back wall under the business card (HoloScene places it). */
+.wall-exit {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  color: #e6f7ff;
+  font: 700 13px/1 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.2em;
+  border: 1px solid rgba(125, 211, 252, 0.7);
+  border-radius: 4px;
+  background: rgba(6, 18, 28, 0.82);
+  box-shadow:
+    0 0 22px rgba(125, 211, 252, 0.35),
+    inset 0 0 14px rgba(125, 211, 252, 0.12);
+  cursor: pointer;
+  transform-origin: 0 0; /* HoloScene warps it onto the wall from its top-left corner */
+  will-change: transform, opacity;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.wall-exit:hover,
+.wall-exit:focus-visible {
+  background: rgba(14, 40, 60, 0.92);
+  box-shadow:
+    0 0 34px rgba(125, 211, 252, 0.6),
+    inset 0 0 18px rgba(125, 211, 252, 0.2);
+  outline: none;
+}
+
+.wall-exit-icon {
+  font-size: 16px;
+  animation: wall-exit-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes wall-exit-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-exit-icon {
+    animation: none;
+  }
+}

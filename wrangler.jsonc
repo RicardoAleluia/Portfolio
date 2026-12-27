@@ -1,0 +1,12 @@
+{
+  // Publicar: npm run deploy
+  "name": "ricardoaleluia-portfolio",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "ricardoaleluia.com", "custom_domain": true },
+    { "pattern": "www.ricardoaleluia.com", "custom_domain": true }
+  ]
+}
