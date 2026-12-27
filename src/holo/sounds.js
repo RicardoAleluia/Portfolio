@@ -3,7 +3,8 @@ import { isMuted, onMuteChange } from '../lib/audio.js';
 
 // What the office sounds like: real recordings (all CC0), each heard from the place of the thing that makes it. Behind them
 // the night outside, a calm wind and, far below, the traffic, muffled by the glass and clear out on the balcony; it steps back while
-// something else is heard. Nothing is fetched or played before the visitor's first click.
+// something else is heard. All are fetched and unpacked with the rest of the page (loadSounds); nothing is
+// played before the visitor's first click.
 const M = metres => metres / 2.8;
 const DIR = '/sounds/';
 // The recordings that go round and round: how long each is (s), between 0.15 s of itself at either end.
@@ -26,15 +27,26 @@ const at = new THREE.Vector3();
 const [ahead, above] = [new THREE.Vector3(), new THREE.Vector3()];
 const ear = new THREE.Vector3();
 
+// (Unpacked by a context that never sounds: one that does must wait for the visitor's click.)
+let unpacker = null;
 const fetchSound = async name => {
   try {
     const answer = await fetch(`${DIR}${name}.mp3`);
     if (!answer.ok) return;
-    buffers.set(name, await ctx.decodeAudioData(await answer.arrayBuffer()));
+    buffers.set(name, await unpacker.decodeAudioData(await answer.arrayBuffer()));
   } catch (error) {
     console.warn('sound', name, error);
   }
 };
+let loading = null;
+/** All the recordings, ready to be played. */
+export function loadSounds() {
+  if (loading) return loading;
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return (loading = Promise.resolve());
+  unpacker = new Offline(2, 1, 48000);
+  return (loading = Promise.all([...SHOTS, ...Object.keys(LOOPS)].map(fetchSound)));
+}
 
 const place = (panner, where) => {
   if (where.isObject3D) where.getWorldPosition(at);
@@ -110,10 +122,7 @@ export function startSounds() {
   onMuteChange(quiet => master.gain.setTargetAtTime(quiet ? 0 : 0.9, ctx.currentTime, 0.06));
   // (A page nobody is looking at says nothing.)
   document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend() : ctx.resume()));
-  // The small ones first: they answer to the visitor's hand.
-  Promise.all(SHOTS.map(fetchSound))
-    .then(() => Promise.all(Object.keys(LOOPS).map(fetchSound)))
-    .then(startNight);
+  loadSounds().then(startNight);
 }
 
 /**

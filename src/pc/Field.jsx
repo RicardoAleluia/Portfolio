@@ -12,10 +12,10 @@ export default function Field({ value, onChange, onEnter, onKey, label, placehol
   const Tag = area ? 'textarea' : 'input';
   return (
     <span className={`field${area ? ' is-area' : ''}${on ? ' is-on' : ''} ${className}`}>
-      <span className="field-view" aria-hidden="true">
+      <span className="field-view" aria-hidden="true" translate="no">
         {!text && <span className="field-hint">{placeholder}</span>}
         {text.slice(0, a)}
-        {a === b ? on && <i className="field-caret" key={a} /> : <mark>{text.slice(a, b)}</mark>}
+        {a === b ? on && <i className="field-caret" key={a} /> : <mark translate="no">{text.slice(a, b)}</mark>}
         {text.slice(b)}
         {area && '\n'}
       </span>

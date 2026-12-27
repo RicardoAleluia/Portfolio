@@ -1273,7 +1273,7 @@ export const GridScan = ({
       // In the real room a click captures the mouse: from then on it turns the view.
       if (s.walkable) {
         if (event.button === 0 && !document.pointerLockElement && !event.target.closest?.('[data-ui]')) {
-          document.documentElement.requestPointerLock?.();
+          document.documentElement.requestPointerLock?.()?.catch?.(() => {});
         }
         return;
       }

@@ -372,7 +372,7 @@ export function buildSetup({ lowPower = false } = {}) {
   const TV_Y = 1.56;
   const tvLed = basic({ color: '#ff3b30', toneMapped: false });
   const tvPanel = mesh(front, new THREE.PlaneGeometry(TV_W, TV_H), basic({ map: tex(tv.texture), toneMapped: false, transparent: true, premultipliedAlpha: true }), TV_X, TV_Y, 0.0608);
-  const tvFilm = mesh(front, tvPanel.geometry, basic({ toneMapped: false }), TV_X, TV_Y, 0.0602);
+  const tvFilm = mesh(front, tvPanel.geometry, basic({ map: tv.picture, toneMapped: false }), TV_X, TV_Y, 0.0602);
   tvFilm.visible = false;
   const tvSet = new THREE.Group();
   front.add(tvSet);
@@ -852,7 +852,8 @@ export function buildSetup({ lowPower = false } = {}) {
       return typeof item === 'function' ? item() : item;
     }
   });
-  const project = () => (holo.on ? { details: [], ...holo.project } : null);
+  // (The table's projects open on a board of their own, over the glass.)
+  const opensBoard = it => Object.defineProperty(it, 'card', { get: () => (holo.on ? 'cartao-projeto' : undefined) });
   const atTable = words => () => (holo.on ? words() : 'A mesa está desligada');
   const targets = [
     target('comando', 'Pegar no comando', remote),
@@ -860,15 +861,15 @@ export function buildSetup({ lowPower = false } = {}) {
     target('braco-seguir', 'Pôr os braços a seguir-me', cell.buttons.seguir.group),
     target('braco-desmontar', () => (cell.mode === 'desmontar' ? 'Voltar a juntar as peças' : 'Ver os braços peça por peça'), cell.buttons.desmontar.group),
     target('braco-desligar', () => (cell.mode === 'desligar' ? 'Ligar os braços' : 'Desligar os braços'), cell.buttons.desligar.group),
-    target('projeto', () => `${holo.project.title}\nAbrir o projeto`, () => holo.on && holo.sign, project),
+    opensBoard(target('projeto', () => `${holo.project.title}\nVer como foi feito`, () => holo.on && holo.sign)),
     target('mesa-antes', atTable(() => 'Projeto anterior'), holo.keys.antes.group),
     target('mesa-parar', atTable(() => (holo.turning ? 'Parar a rotação' : 'Voltar a rodar')), holo.keys.parar.group),
-    target('mesa-abrir', atTable(() => `${holo.project.title}\nAbrir o projeto`), holo.keys.abrir.group, project),
+    opensBoard(target('mesa-abrir', atTable(() => `${holo.project.title}\nVer como foi feito`), holo.keys.abrir.group)),
     target('mesa-menor', atTable(() => (holo.smallest ? 'Tamanho mínimo' : 'Reduzir')), holo.keys.menor.group),
     target('mesa-maior', atTable(() => (holo.largest ? 'Tamanho máximo' : 'Ampliar')), holo.keys.maior.group),
     target('mesa-ligar', () => (holo.on ? 'Desligar a mesa de projetos' : 'Ligar a mesa de projetos'), holo.keys.ligar.group),
     target('mesa-seguinte', atTable(() => 'Projeto seguinte'), holo.keys.seguinte.group),
-    target('holograma', () => (holo.on ? 'Projeto seguinte' : 'Ligar a mesa de projetos'), holo.root),
+    opensBoard(target('holograma', () => (holo.on ? `${holo.project.title}\nVer como foi feito` : 'Ligar a mesa de projetos'), holo.root)),
     // (High up, over the desk: from as far as one stands to look at it.)
     Object.assign(target('cortica', 'Ver os planos deste portfolio', pinboard.aim), { reach: M(3.6) }),
     target('formacao', 'Ver a minha formação', desk.left),
@@ -962,6 +963,7 @@ export function buildSetup({ lowPower = false } = {}) {
       await city.load(renderer, camera);
       for (const arm of cell.arms) while (!arm.prepare()) await rest();
       await wreck.load(rest);
+      await holo.mirror({ room, things: [desk.root, servers.root, core.root, cell.root, holo.still, sofa, shelves, bin.root, telescope.root, olive.root], hung: [pinboard.root, front], shell: wall.group, robot: rover.root, chair: seat, half: wall.half * U, deep: wall.depth * U, high: wall.height * U, out: wall.rail, panel: P, rest });
       // (Not waited for: it goes on in the pauses, once one is inside.)
       wreck.study(() => new Promise(done => (window.requestIdleCallback ? requestIdleCallback(done, { timeout: 400 }) : setTimeout(done, 30))));
     },
@@ -1102,6 +1104,7 @@ export function buildSetup({ lowPower = false } = {}) {
     panel: leantInTo({ ...panel, root: contact }),
     // The cards: the one Lusora's mark turns into, and those of the shelves' three things.
     'cartao-lusora': leantInTo(mark.card),
+    'cartao-projeto': Object.defineProperty(leantInTo(holo.board), 'yaw', { get: () => holo.board.yaw }),
     // The servers' console, slid out of the rack.
     'cartao-servidores': leantInTo(servers.console, 0),
     ...Object.fromEntries(AREAS.map((a, i) => [`cartao-${a.id}`, leantInTo(themes[i].card, -Math.PI / 2)])),
@@ -1140,7 +1143,7 @@ export function buildSetup({ lowPower = false } = {}) {
         p.children.forEach(c => (c.renderOrder = p.renderOrder + 0.2));
       });
       cell.update(dt, time, world);
-      holo.update(dt, time, cell.arms[0].joints, world, aimed?.startsWith('mesa-') ? aimed.slice(5) : null);
+      holo.update(dt, time, cell.arms[0].joints, world, aimed?.startsWith('mesa-') ? aimed.slice(5) : null, rover.root, world ? room.worldToLocal(visitor.copy(world)) : null, { x: chair.position.x * U, z: chair.position.z * U, turn: chair.rotation.y });
       core.update(time, breakables.coreBurns ? 1 : 0, dt, world);
       mark.update(time, dt, aimed === 'lusora-botao');
       servers.update(time);

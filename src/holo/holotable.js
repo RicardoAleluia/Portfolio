@@ -1,9 +1,12 @@
 import * as THREE from 'three';
-import { projects } from '../content';
+import { profile, projects } from '../content';
 import { buildArm } from './arm';
 import { patch, scanUniforms } from './scan';
+import { buildProjectBoard } from './projectboard';
+import { buildTwin } from './twin';
 import { buildSegment, SIGNS as COMMON, strip } from './keys';
 import { block, canvasTexture, disc, glowParams, plate, ringOf, ringOfScrews, screwSet, turned } from './kit';
+import { onLang } from '../i18n';
 
 // The hologram table, in metres: a drum of metal with a glass top, and what it projects: the live twin
 // one hologram a project (content.js → projects), its name over it. Its keys are on a console that runs round the rim to
@@ -208,30 +211,9 @@ export function buildHoloTable(kit) {
     });
     orbits.globe = globe;
   }
-  // This very room, in small: walls, desk, bench, table, screens.
-  {
-    const at = new THREE.Group();
-    at.position.y = 0.04;
-    at.scale.setScalar(0.078);
-    shows[3].add(at);
-    const add = (w, height, d, x, y, z, material = blue) => {
-      const mesh = new THREE.Mesh(block(w, height, d, 0.02), material);
-      mesh.position.set(x, y, z);
-      at.add(mesh);
-    };
-    // (To the same plan as the real one: 5 by 8 panels of 1.42 m, the origin at its middle.)
-    const P = 1.4175;
-    add(P * 5, 0.06, P * 8, 0, 0, 0);
-    add(P * 5, 3.3, 0.05, 0, 1.65, -P * 4);
-    add(0.05, 3.3, P * 8, -P * 2.5, 1.65, 0);
-    add(2.7, 0.06, 0.8, 0, 0.74, -P * 4 + 0.5, amber);
-    [-0.8, 0, 0.8].forEach(x => add(0.7, 0.4, 0.03, x, 1.1, -P * 4 + 0.4, amber));
-    add(0.82, 0.86, 2.5, -P * 2.5 + 0.45, 0.45, -P, amber);
-    add(0.45, 2.4, 2.8, -P * 2.5 + 0.25, 1.2, P * 2);
-    add(2.05, 0.7, 0.9, P / 2, 0.35, P * 4 - 3.5);
-    at.add(new THREE.Mesh(turned([[0, 0], [0.3, 0], [0.2, 0.4], [0.6, 0.8], [0.6, 0.86], [0, 0.86]], 32).translate(P * 1.5, 0, -P), amber));
-    at.add(new THREE.Mesh(disc(0.43, 3.3, 0.02, 32).translate(-P * 2, 0, -P * 3.5), blue));
-  }
+  // This very room, in small (twin.js): made of what stands in it, once that is all there (`mirror`).
+  const twin = buildTwin(kit, { uniforms });
+  shows[3].add(twin.root);
   // What is being shown, written over it.
   const caption = document.createElement('canvas');
   caption.width = 768;
@@ -263,7 +245,7 @@ export function buildHoloTable(kit) {
     g.fillRect(184, 200, 400, 2);
     captionMap.needsUpdate = true;
   };
-  const shownFor = i => (i === projects.length - 1 ? 3 : i % 3);
+  const shownFor = i => (projects[i].id === 'portfolio' ? 3 : i % 3);
   const coneMap = tex(
     canvasTexture(4, 64, (g, w, h) => {
       const s = g.createLinearGradient(0, h, 0, 0);
@@ -274,10 +256,18 @@ export function buildHoloTable(kit) {
     })
   );
   const cone = put(new THREE.CylinderGeometry(0.62, 0.46, 0.9, 64, 1, true).translate(0, H + 0.45, 0), basic({ ...glowParams, map: coneMap, color: '#2a6f8c', side: THREE.DoubleSide }), 0, 0, 0, root);
-  const state = { show: 0, next: 0, level: 0, turning: true, pace: 1, turn: 0, zoom: 0, size: 1, faces: null, wants: 0, on: true, power: 1 };
+  const first = Math.max(0, projects.findIndex(p => p.id === 'portfolio'));
+  const state = { show: first, next: first, level: 0, turning: true, pace: 1, turn: 0, zoom: 0, size: 1, low: 1, faces: null, wants: 0, on: true, power: 1 };
   const SIZES = [1, 1.4, 1.9, 2.5];
   const go = by => (state.next = (state.next + by + projects.length) % projects.length);
-  write(0);
+  write(first);
+  onLang(() => write(state.show));
+  // The board: over the glass, turned to whoever opened it.
+  const stand = new THREE.Group();
+  stand.position.y = H + 0.74;
+  root.add(stand);
+  const github = profile.links.find(l => l.id === 'github')?.href ?? '';
+  const board = buildProjectBoard(kit, stand, { projects, go, code: { value: github.replace(/^https?:\/\//, ''), href: github } });
   root.traverse(o => o.isMesh && (o.material === blue || o.material === amber) && (o.castShadow = o.receiveShadow = false));
   return {
     root,
@@ -288,6 +278,26 @@ export function buildHoloTable(kit) {
     get project() {
       return projects[state.next];
     },
+    board: {
+      ...board,
+      get root() {
+        return board.root;
+      },
+      get yaw() {
+        return -Math.atan2(Math.sin(stand.rotation.y), Math.cos(stand.rotation.y));
+      },
+      open(on) {
+        if (on && !board.isOpen) {
+          stand.rotation.y = state.toEye ?? state.faces ?? 0;
+          board.show(state.next);
+          keys.abrir.press();
+        }
+        board.open(on);
+      }
+    },
+    /** Makes the model of the room, now that it is all there. */
+    mirror: how => twin.make(how),
+    twin,
     keys,
     get on() {
       return state.on;
@@ -326,7 +336,9 @@ export function buildHoloTable(kit) {
     },
     // twin: the joints of the arm it mirrors; eye: where the visitor's eyes are (world).
     // aimed: the key the crosshair is on, if any.
-    update(dt, time, twin, eye, aimed) {
+    update(dt, time, joints, eye, aimed, robot, visitor, chair) {
+      board.update(dt);
+      const there = 1 - board.gone;
       const going = state.show !== state.next;
       state.level = Math.min(1, Math.max(0, state.level + (going ? -3.4 : 1.5) * dt));
       if (going && state.level <= 0) {
@@ -337,19 +349,21 @@ export function buildHoloTable(kit) {
       state.power = Math.min(1, Math.max(0, state.power + (state.on ? 1.3 : -1.6) * dt));
       const { power } = state;
       const rise = power * power * (3 - 2 * power);
-      shows.forEach((g, i) => (g.visible = power > 0 && i === shownFor(state.show)));
-      sign.visible = cone.visible = power > 0;
+      shows.forEach((g, i) => (g.visible = power > 0 && i === shownFor(state.show) && there > 0.02));
+      sign.visible = cone.visible = power > 0 && there > 0.02;
       glassTop.emissiveIntensity = 0.04 + 0.66 * rise;
-      lens.color.set('#eef8ff').multiplyScalar(0.05 + 0.95 * rise);
+      lens.color.set('#eef8ff').multiplyScalar(0.05 + (shows[3].visible ? 0.2 : 0.95) * rise);
       uniforms.uTime.value = time;
-      uniforms.uLevel.value = state.level * rise * (0.93 + 0.07 * Math.sin(time * 23) * Math.sin(time * 3.7));
-      if (shownFor(state.show) === 0 && twin) arm.pose(twin);
-      sign.material.color.setScalar(state.level * rise);
-      pane.material.opacity = 0.74 * rise;
+      uniforms.uLevel.value = state.level * rise * there * (0.93 + 0.07 * Math.sin(time * 23) * Math.sin(time * 3.7));
+      if (shownFor(state.show) === 0 && joints) arm.pose(joints);
+      if (shows[3].visible) twin.update(time, state.level * rise * there, robot, visitor, chair, eye);
+      sign.material.color.setScalar(state.level * rise * there);
+      pane.material.opacity = 0.74 * rise * there;
       if (eye) {
         root.worldToLocal(seen.copy(eye));
         const at = Math.atan2(seen.x, seen.z);
         sign.rotation.y = at;
+        state.toEye = at;
         // The console comes round once the visitor has gone well to one side of it, then stays where it is.
         const off = a => Math.atan2(Math.sin(a), Math.cos(a));
         if (state.faces === null) state.faces = state.wants = at;
@@ -364,13 +378,17 @@ export function buildHoloTable(kit) {
       state.size += (SIZES[state.zoom] - state.size) * soft;
       state.turn += dt * state.pace;
       const { turn, size } = state;
-      shows.forEach(g => g.scale.set(size * (0.6 + 0.4 * rise), size * Math.max(0.001, rise), size * (0.6 + 0.4 * rise)));
+      shows.forEach(g => g.scale.set(size * (0.6 + 0.4 * rise) * (0.4 + 0.6 * there), size * Math.max(0.001, rise * there), size * (0.6 + 0.4 * rise) * (0.4 + 0.6 * there)));
       // (Its name over it, larger too, and never into the ceiling.)
       const words = 1 + (size - 1) * 0.3;
       sign.scale.setScalar(words);
-      sign.position.y = Math.min(H + 0.98 + (size - 1) * 0.95, 3.22 - 0.12 * words);
-      cone.scale.set(1 + (size - 1) * 0.2, size * Math.max(0.001, rise), 1 + (size - 1) * 0.2);
-      cone.position.y = H * (1 - size * Math.max(0.001, rise));
+      // (The room is low: its name comes down to it.)
+      state.low += ((shownFor(state.show) === 3 ? 1 : 0) - state.low) * soft;
+      const { low } = state;
+      sign.position.y = Math.min(H + (0.98 + (size - 1) * 0.95) * (1 - low) + (0.56 + (size - 1) * 0.34) * low, 3.22 - 0.12 * words);
+      const beam = size * (1 - 0.45 * low) * Math.max(0.001, rise);
+      cone.scale.set(1 + (size - 1) * 0.2, beam, 1 + (size - 1) * 0.2);
+      cone.position.y = H * (1 - beam);
       shows[0].rotation.y = turn * 0.18;
       shows[1].rotation.y = Math.sin(turn * 0.5) * 0.8;
       layers.forEach((g, k) => (g.position.z = (k - 1.5) * (0.055 + 0.045 * Math.sin(turn * 0.8))));

@@ -96,6 +96,22 @@ const allProjects = [
       'Sala, mobília, braços robóticos e cidade em three.js, com texturas reais e luz física, no browser.',
       'Computador que funciona, mesa holográfica, telescópio e um robô que faz a visita guiada.'
     ],
+    // (No quadro da mesa de projetos: como funciona, e com que é feito.)
+    how: [
+      'Sala, mobília e braços robóticos modelados em código, peça a peça, com texturas de materiais reais.',
+      'A cidade parte do mapa verdadeiro de Manhattan, com trânsito, semáforos e pessoas a andar.',
+      'O que a espada corta fica mesmo cortado: a malha divide-se onde o golpe passou e cai com física.',
+      'Computador, televisão, telescópio e robô-guia funcionam dentro da própria sala.'
+    ],
+    stack: [
+      ['React', 'interface e estado da página'],
+      ['Three.js · WebGL 2', 'a sala e a cidade em 3D'],
+      ['GLSL', 'vidro, água, luzes e hologramas'],
+      ['Rapier', 'a física do que cai'],
+      ['Web Audio', 'som que vem de cada objeto'],
+      ['Vite', 'compilação'],
+      ['Cloudflare Workers', 'alojamento']
+    ],
     tags: ['React', 'WebGL2', 'Three.js'],
     files: [{ name: 'codigo.url', href: 'https://github.com/RicardoAleluia' }]
   }

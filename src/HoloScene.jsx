@@ -17,6 +17,7 @@ import { TV_CHANNEL_COUNT } from './holo/tv';
 import { buildTitleBeams } from './holo/title';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { buildRobot } from './holo/robot';
+import { onLang } from './i18n';
 import { buildModel, solidLook } from './holo/models';
 import { PARTICLE_FRAG, PARTICLE_VERT, WALL_FRAG, WALL_VERT } from './holo/shaders';
 import { ceilingLift, handover, landedAt, openness, UNFOLD_TIME, wallAngle, WALLS } from './lib/unfold';
@@ -186,7 +187,7 @@ export default function HoloScene(props) {
     const pictures = () => {
       const found = new Map();
       const look = v => {
-        if (!v?.isTexture || v.isRenderTargetTexture || sent.has(v)) return;
+        if (!v?.isTexture || v.isRenderTargetTexture || v.isVideoTexture || sent.has(v)) return;
         if (!found.has(v.source)) found.set(v.source, new Set());
         found.get(v.source).add(v);
       };
@@ -398,6 +399,25 @@ export default function HoloScene(props) {
       setup.group.position.copy(place);
       renderer.clear();
     };
+    // Another language chosen: what has been painted anew goes to the card now, one at a time, not all at the first step in.
+    let unlisten = null;
+    let round = 0;
+    const freshen = async () => {
+      const mine = ++round;
+      const until = performance.now() + 5000;
+      sent.clear();
+      while (performance.now() < until) {
+        await rest();
+        for (const p of pictures()) {
+          if (gone || state.enteredAt != null || mine !== round) return;
+          p.made = p.made.filter(t => renderer.properties.get(t).__version !== t.version);
+          if (!p.made.length || !isThere(p.source.data)) continue;
+          send(p, await unpacked(p));
+          p.made.forEach(t => sent.delete(t)); // (its drawing may still be on its way)
+          await rest();
+        }
+      }
+    };
     let workshop = null;
     let painted = null;
     let gone = false;
@@ -438,7 +458,14 @@ export default function HoloScene(props) {
           .catch(error => console.warn(error))
           .then(() => !gone && warmUp())
           .catch(error => console.warn(error))
-          .then(() => (forgetShapes(), !gone && told(1, 'Tudo pronto')));
+          .then(() => {
+            forgetShapes();
+            if (gone) return;
+            told(1, 'Tudo pronto');
+            // (Nothing else is being fetched by now: the films may start.)
+            setup.tv.fetch();
+            unlisten = onLang(freshen);
+          });
       }
       await painted;
       hdr.dispose();
@@ -1993,7 +2020,10 @@ export default function HoloScene(props) {
         title.enter.localToWorld(tmp.set(0.5, -0.125, 0)).project(camera);
         enterButton.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
         enterButton.style.width = `${((tmp.x * 0.5 + 0.5) * size.width - left).toFixed(1)}px`;
-        enterButton.style.height = `${((0.5 - tmp.y * 0.5) * size.height - top).toFixed(1)}px`;
+        const bottom = (0.5 - tmp.y * 0.5) * size.height;
+        enterButton.style.height = `${(bottom - top).toFixed(1)}px`;
+        // And under it the languages.
+        document.querySelector('.languages')?.style.setProperty('top', `${bottom.toFixed(1)}px`);
       }
       if (!state.spoke && t > done + 0.2) {
         state.spoke = true;
@@ -2003,6 +2033,7 @@ export default function HoloScene(props) {
     const unsubscribe = subscribe(frame);
 
     return () => {
+      unlisten?.();
       unsubscribe();
       observer.disconnect();
       window.removeEventListener('pointermove', onPointerMove);

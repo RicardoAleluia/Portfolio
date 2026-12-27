@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { block, canvasTexture, disc, glowParams, ringOf, ringOfScrews, screwSet, tube, turned } from './kit';
+import { t } from '../i18n';
 
 // The lab's energy core, in metres: a floor-to-ceiling column in which magnet rings hold a braid of
 // plasma. Clicked, it discharges: the plasma strikes one ring after another from the foot up. Each stays lit, and under it a
@@ -167,7 +168,7 @@ export function buildReactor(kit, ceiling = 2.8) {
     g.font = "500 60px 'Space Grotesk', system-ui, sans-serif";
     const write = (line, at) => [0, 1, 2].forEach(() => g.fillText(line, 182, at));
     let [row, y] = ['', MIDDLE + 130];
-    text.split(' ').forEach(word => {
+    t(text).split(' ').forEach(word => {
       if (g.measureText(`${row} ${word}`).width > w - 200) (write(row, y), (y += 66), (row = word));
       else row = row ? `${row} ${word}` : word;
     });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isMuted, onMuteChange } from '../lib/audio.js';
 import { profile, projects, sections } from '../content';
+import { lang, onLang, t } from '../i18n';
 
 // --- ALELUIA PLAY: the streaming app -----------------------------------------------------------------
 // Ricardo's own streaming service (its own name and look): the portfolio's projects and story as
@@ -231,9 +232,14 @@ const playApp = (g, W, H, font, wrap, hit) => {
 };
 
 // --- A film (public/video) ---------------------------------------------------------
-// Fetched when it is first asked for. It has sound, louder the nearer one stands.
+// It has sound, louder the nearer one stands.
 const filmApp = (g, W, H, font, hit, src) => {
-  let film = null;
+  // (Each language has its own.)
+  const source = () => `/video/${lang() === 'pt' ? '' : 'en/'}${src}.mp4`;
+  const film = Object.assign(document.createElement('video'), { playsInline: true, preload: 'none', muted: isMuted(), src: source() });
+  onMuteChange(m => (film.muted = m));
+  const picture = new THREE.VideoTexture(film);
+  picture.colorSpace = THREE.SRGBColorSpace;
   let [volume, wanted, sampled] = [0.6, false, -9];
   const tint = new THREE.Color('#7fb7ff');
   const dab = document.createElement('canvas');
@@ -242,19 +248,25 @@ const filmApp = (g, W, H, font, hit, src) => {
   const start = () => film.play().catch(() => ((film.muted = true), film.play().catch(() => {})));
   const again = () => ((film.currentTime = 0), start());
   const pause = () => (film.ended ? again() : film.paused ? start() : film.pause());
-  document.addEventListener('visibilitychange', () => film && wanted && (document.hidden ? film.pause() : !film.ended && start()));
+  onLang(() => {
+    const at = film.currentTime;
+    film.src = source();
+    if (at) film.currentTime = at;
+    if (wanted) start();
+  });
+  document.addEventListener('visibilitychange', () => wanted && (document.hidden ? film.pause() : !film.ended && start()));
   const app = {
     tint,
-    // The film itself, in full HD: it goes on the glass as it is, and the picture drawn here over it (null: not on yet).
-    picture: null,
+    // The film itself, in full HD: it goes on the glass as it is, and the picture drawn here over it.
+    picture,
     get ready() {
-      return Boolean(film && film.readyState >= 2);
+      return film.readyState >= 2;
     },
     get action() {
-      return !film || film.ended ? 'Ver outra vez' : film.paused ? 'Continuar' : 'Pôr em pausa';
+      return film.ended ? 'Ver outra vez' : film.paused ? 'Continuar' : 'Pôr em pausa';
     },
     get player() {
-      if (!film || film.readyState < 2 || film.ended) return null;
+      if (film.readyState < 2 || film.ended) return null;
       return {
         at: film.currentTime,
         total: film.duration || 1,
@@ -268,24 +280,18 @@ const filmApp = (g, W, H, font, hit, src) => {
         }
       };
     },
+    // Its beginning, so that it starts at once when asked for.
+    fetch: () => (film.preload = 'auto'),
     // Seen (its channel is on), or not any more.
     show(on) {
       if (on === wanted) return;
       wanted = on;
-      if (!on) return film?.pause();
-      if (!film) {
-        film = document.createElement('video');
-        film.muted = isMuted();
-        onMuteChange(m => (film.muted = m));
-        Object.assign(film, { src: `/video/${src}.mp4`, playsInline: true, preload: 'auto' });
-        app.picture = new THREE.VideoTexture(film);
-        app.picture.colorSpace = THREE.SRGBColorSpace;
-      }
+      if (!on) return film.pause();
       if (film.ended) film.currentTime = 0;
       start();
     },
     hear(away) {
-      if (film) film.volume = volume * Math.min(1, Math.max(0.12, 1.2 - away / 9));
+      film.volume = volume * Math.min(1, Math.max(0.12, 1.2 - away / 9));
     },
     // The colour it throws into the room.
     sample(t) {
@@ -311,7 +317,6 @@ const filmApp = (g, W, H, font, hit, src) => {
       else hit(0, 0, W, H, film.paused ? 'Continuar' : 'Pôr em pausa', pause);
     },
     press(button) {
-      if (!film) return;
       if (button === 'ok') pause();
       else if (button === 'left' || button === 'right') film.currentTime = Math.min((film.duration || 0) - 0.1, Math.max(0, film.currentTime + (button === 'left' ? -5 : 5)));
       else if (button === 'up' || button === 'down') {
@@ -320,9 +325,9 @@ const filmApp = (g, W, H, font, hit, src) => {
       }
     },
     dispose() {
-      film?.pause();
-      film?.removeAttribute('src');
-      app.picture?.dispose();
+      film.pause();
+      film.removeAttribute('src');
+      picture.dispose();
       wanted = false;
     }
   };
@@ -361,7 +366,7 @@ export const tvScreen = () => {
   const font = (weight, size) => `${weight} ${size}px "Space Grotesk", system-ui, sans-serif`;
   const wrap = (text, x, y, width, lineH) => {
     let line = '';
-    for (const word of text.split(' ')) {
+    for (const word of t(text).split(' ')) {
       const test = line ? `${line} ${word}` : word;
       if (g.measureText(test).width > width && line) {
         g.fillText(line, x, y);
@@ -403,7 +408,7 @@ export const tvScreen = () => {
   };
   const play = playApp(g, W, H, font, wrap, hit);
   const films = CHANNELS.filter(c => c.film).map(c => filmApp(g, W, H, font, hit, c.film));
-  const posters = films.map(() => new Image());
+  const posters = films.map((_, i) => Object.assign(new Image(), { src: `/video/${CHANNELS[i].film}.webp` }));
   const film = () => films[state.channel] ?? films[0];
   const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -616,7 +621,7 @@ export const tvScreen = () => {
     const shown = state.channel !== HOME && Boolean(watching() ? attended(time) : state.at || time - state.shownAt < 4 || player?.paused);
     const spot = pointed();
     if (state.channel === PROJECTS && time - state.turnedAt > 7) turn(1, time - 12);
-    const now = [state.channel, state.focus, state.project, shown, spot && `${spot.x},${spot.y}`, spot?.line && Math.round(state.at.x / 3), time - state.poweredAt < 0.5 ? time : 0, posters.every(p => p.complete), shown && player && [Math.floor(player.at), player.paused, player.volume].join(), filming() && [film().ready, Boolean(film().player)].join(), state.channel === PLAY && Math.floor(time * 15)].join();
+    const now = [lang(), state.channel, state.focus, state.project, shown, spot && `${spot.x},${spot.y}`, spot?.line && Math.round(state.at.x / 3), time - state.poweredAt < 0.5 ? time : 0, posters.every(p => p.complete), shown && player && [Math.floor(player.at), player.paused, player.volume].join(), filming() && [film().ready, Boolean(film().player)].join(), state.channel === PLAY && Math.floor(time * 15)].join();
     if (filming()) {
       film().sample(time);
       state.tint.copy(film().tint);
@@ -676,12 +681,12 @@ export const tvScreen = () => {
       state.shownAt = time;
       state.last = -1;
     },
+    // (Any film's picture: what shows them is built with it.)
+    picture: films[0].picture,
+    fetch: () => films.forEach(f => f.fetch()),
     toggle(time) {
       state.on = !state.on;
-      if (state.on) {
-        state.channel = HOME;
-        posters.forEach((p, i) => (p.src ||= `/video/${CHANNELS[i].film}.webp`));
-      }
+      if (state.on) state.channel = HOME;
       state.poweredAt = state.shownAt = time;
       state.last = -1;
     },

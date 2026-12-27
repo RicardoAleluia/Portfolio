@@ -1,0 +1,64 @@
+/* The languages, under the ENTRAR written in light (HoloScene sets `top`). They come up once it is written. */
+.languages {
+  position: fixed;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  gap: 12px;
+  margin-top: clamp(14px, 3vh, 34px);
+  transform: translateX(-50%);
+  animation: languages-in 0.9s ease 0.5s both;
+}
+
+@keyframes languages-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+
+.languages.is-gone {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+  animation: none;
+}
+
+.languages button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 15px 9px 10px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-radius: 10px;
+  background: rgba(6, 14, 22, 0.62);
+  color: #a9bdca;
+  font: 500 14px/1 'Space Grotesk', system-ui, sans-serif;
+  cursor: pointer;
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.languages svg {
+  width: 33px;
+  height: 22px;
+  border-radius: 3px;
+  opacity: 0.62;
+  transition: opacity 0.2s ease;
+}
+
+.languages button:hover,
+.languages button:focus-visible,
+.languages button[aria-pressed='true'] {
+  color: #f2fbff;
+  border-color: rgba(125, 211, 252, 0.75);
+  outline: none;
+}
+
+.languages button[aria-pressed='true'] {
+  background: rgba(20, 54, 74, 0.72);
+}
+
+.languages button:hover svg,
+.languages button[aria-pressed='true'] svg {
+  opacity: 1;
+}

@@ -4,6 +4,7 @@ import { getLook, onLook, picture, wallpaperOf, WALLPAPERS } from '../pc/look';
 import { iconUrl } from '../pc/icons';
 import { allSkills, SKILLS, STUDIES } from '../skills';
 import { DEMOS } from './studies';
+import { locale, onLang, t, verbatim } from '../i18n';
 
 // The desk's side screens: more of the same computer (its wallpaper, its theme), each with one program open. On the left
 // what Ricardo studied, each subject explained by a small animation; on the right all that they can do, each to be
@@ -41,7 +42,7 @@ const tools = (g, c) => {
   const wrap = (text, x, y, width, size, colour, step = 1.42) => {
     g.font = `400 ${size}px ${TEXT}`;
     let line = '';
-    text.split(' ').forEach(word => {
+    t(text).split(' ').forEach(word => {
       if (line && g.measureText(`${line} ${word}`).width > width) {
         say(line, x, y, size, colour);
         y += size * step;
@@ -159,7 +160,8 @@ const abilities = (g, c, ui) => {
     const size = Math.min(24, (pw - 56) / (0.6 * Math.max(...lines.map(l => l.length))));
     const step = 33;
     box(px, y - 18, pw, lines.length * step + 40, 14, c.code);
-    code(now.code, px + 28, y + 26, size, step, c.rest);
+    // (Code is code.)
+    verbatim(() => code(now.code, px + 28, y + 26, size, step, c.rest));
     y += lines.length * step + 76;
   } else y += 40;
   say('O que faço com isto', px, y, 27, c.soft);
@@ -230,7 +232,7 @@ export function sideScreen(kind) {
     g.fillStyle = c.accent;
     g.fillRect(W / 2 - 11, H - 5, 22, 4);
     const { say } = tools(g, c);
-    say(new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: profile.timeZone }), W - 26, H - 17, 25, c.barText, 400, 'right');
+    say(new Date().toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: profile.timeZone }), W - 26, H - 17, 25, c.barText, 400, 'right');
   };
   const paint = () => {
     const c = THEMES[getLook().theme] ?? THEMES.escuro;
@@ -260,6 +262,7 @@ export function sideScreen(kind) {
   };
   paint();
   fetchAll();
+  onLang(() => (stale = bare = true));
   document.fonts?.load(`600 90px 'Space Grotesk'`).then(() => (stale = bare = true));
   onLook(fetchAll);
   return {

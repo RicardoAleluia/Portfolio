@@ -1,4 +1,5 @@
 import { profile } from '../content';
+import { locale } from '../i18n';
 
 export const lisbonHour = () =>
   Number(
@@ -6,6 +7,6 @@ export const lisbonHour = () =>
   );
 
 export const lisbonClock = () =>
-  new Intl.DateTimeFormat('pt-PT', { timeZone: profile.timeZone, hour: '2-digit', minute: '2-digit' }).format(
+  new Intl.DateTimeFormat(locale(), { timeZone: profile.timeZone, hour: '2-digit', minute: '2-digit' }).format(
     new Date()
   );

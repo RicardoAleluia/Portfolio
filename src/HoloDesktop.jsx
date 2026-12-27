@@ -7,6 +7,7 @@ import { everything, find, fold, nodeOf } from './pc/files';
 import { iconUrl, signUrl } from './pc/icons';
 import { CELL, GAP, getLook, ICON, ON_DESKTOP, onLook, PINNED, SEARCH, setLook, TASKBAR, TRAY, WALLPAPERS, wallpaperOf } from './pc/look';
 import { Bars, useScroll } from './pc/scroll';
+import { lang, locale, t } from './i18n';
 import './HoloDesktop.css';
 
 /* ---------------------------------------------------------------------------------------------
@@ -19,8 +20,8 @@ export const STRIPS = 12;
 
 const now = () => new Date();
 const zone = { timeZone: profile.timeZone };
-const fmtTime = d => d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', ...zone });
-const fmtDate = d => d.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', ...zone });
+const fmtTime = d => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', ...zone });
+const fmtDate = d => d.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', ...zone });
 
 // 'app', 'app:argument' or 'file:id' → what opens: { id, app, arg } or { href }.
 const resolve = spec => {
@@ -242,7 +243,7 @@ export default function HoloDesktop({ onClose, screen = false }) {
   // Start: what was typed, among the programs and the files.
   const typed = words.text.trim();
   const results = typed
-    ? [...Object.entries(APPS).filter(([, a]) => fold(a.name).includes(fold(typed))).map(([id, a]) => ({ spec: id, icon: a.icon, name: a.name, type: 'Programa' })), ...find(typed).map(n => ({ spec: `file:${n.id}`, icon: n.icon, name: n.name, type: n.type }))].slice(0, 7)
+    ? [...Object.entries(APPS).filter(([, a]) => fold(t(a.name)).includes(fold(typed))).map(([id, a]) => ({ spec: id, icon: a.icon, name: a.name, type: 'Programa' })), ...find(typed).map(n => ({ spec: `file:${n.id}`, icon: n.icon, name: n.name, type: n.type }))].slice(0, 7)
     : [];
 
   const day = new Date(clock.toLocaleString('en-US', zone));
@@ -383,9 +384,9 @@ export default function HoloDesktop({ onClose, screen = false }) {
 
         {flyout === 'calendar' && (
           <div className="pc-fly pc-calendar" onClick={still}>
-            <p>{day.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+            <p>{day.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
             <header>
-              <strong>{shown.toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' })}</strong>
+              <strong>{shown.toLocaleDateString(locale(), { month: 'long', year: 'numeric' })}</strong>
               <button type="button" className="pc-tool" aria-label="Mês anterior" onClick={() => setMonth(m => m - 1)}>
                 <Glyph d={G.before} size={13} />
               </button>
@@ -394,7 +395,7 @@ export default function HoloDesktop({ onClose, screen = false }) {
               </button>
             </header>
             <div>
-              {['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map((d, i) => <b key={i}>{d}</b>)}
+              {(lang() === 'pt' ? ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S']).map((d, i) => <b key={i}>{d}</b>)}
               {Array.from({ length: lead }, (_, i) => <span key={`v${i}`} />)}
               {Array.from({ length: days }, (_, i) => <span key={i} className={!month && i + 1 === day.getDate() ? 'is-today' : undefined}>{i + 1}</span>)}
             </div>

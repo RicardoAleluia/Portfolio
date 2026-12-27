@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { block, seeded, turned } from './kit';
+import { lang, onLang } from '../i18n';
 
 // The wall above the computer: three felt boards, one to each panel, with the drawings this portfolio was
 // made from. The drawings are taken from the models themselves (plan, elevation, exploded arm), the map
@@ -56,7 +57,17 @@ export function buildPinboard(kit, { step, y }) {
   const papers = {};
   const paper = file => {
     if (papers[file]) return papers[file];
-    const map = tex(loader.load(`/textures/board/${file}.webp`));
+    // (The drawings are written on: each language has its own.)
+    const source = () => `/textures/board/${lang() === 'pt' ? '' : 'en/'}${file}.webp`;
+    const map = tex(loader.load(source()));
+    onLang(() => {
+      const wanted = source();
+      new THREE.ImageLoader().load(wanted, image => {
+        if (wanted !== source()) return;
+        map.image = image;
+        map.needsUpdate = true;
+      });
+    });
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 16;
     const gloss = file === 'fotos';

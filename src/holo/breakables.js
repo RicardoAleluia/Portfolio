@@ -10,6 +10,11 @@ export function buildBreakables({ wreck, desk, tv, tvSet, tvPanel, servers, core
     const p = object.getWorldPosition(new THREE.Vector3());
     return wreck.inRoom(p).add(new THREE.Vector3(0, up, 0));
   };
+  // (Where a thing that hangs is held: the middle of its top.)
+  const top = object => {
+    const box = new THREE.Box3().setFromObject(object);
+    return wreck.inRoom(box.getCenter(new THREE.Vector3()).setY(box.max.y));
+  };
   const solid = (...list) => list.forEach(m => m && (m.userData.solid = true));
   const state = { rover: true, core: true };
 
@@ -103,7 +108,7 @@ export function buildBreakables({ wreck, desk, tv, tvSet, tvPanel, servers, core
   );
   solid(cell.screen);
   thing(cell.panel, {
-    cutAt: 2, kind: 'metal', glassy: true, kindOf: hit => (hit.mesh === cell.screen ? 'glass' : undefined),
+    foot: () => top(cell.panel), cutAt: 2, kind: 'metal', glassy: true, kindOf: hit => (hit.mesh === cell.screen ? 'glass' : undefined),
     onHit: (n, hit, blow, api) => (api.crack(cell.screen, hit, 0.55), api.sputter(hit.p, 1.6, false)),
     onCut: (hit, blow, api) => api.sputter(hit.p, 2)
   });
@@ -246,7 +251,7 @@ export function buildBreakables({ wreck, desk, tv, tvSet, tvPanel, servers, core
       else api.free(portrait, blow, { kind: 'wood', whole: true });
     }
   });
-  spinners.forEach((s, i) => thing(s, { ids: [areas[i].id], cutAt: 1, kind: ['plastic', 'metal', 'metal'][i], onCut: (hit, blow, api) => i && api.sputter(hit.p, 1.2, false) }));
+  spinners.forEach((s, i) => thing(s, { ids: [areas[i].id], cutAt: 1, stands: true, kind: ['plastic', 'metal', 'metal'][i], onCut: (hit, blow, api) => i && api.sputter(hit.p, 1.2, false) }));
 
   return {
     // Whether the robot still goes round, and the core still burns.

@@ -16,15 +16,23 @@ import { FADE_DEPTH, layout, PORTALS, ROOM_DEPTH, SHOWCASE, travelAt, UNFOLD_AT 
 import { profile, stack } from './content';
 import { runCommand } from './commands';
 import * as audio from './lib/audio';
-import { play, startSounds } from './holo/sounds';
+import { loadSounds, play, startSounds } from './holo/sounds';
 import { lisbonHour } from './lib/time';
+import { useLang } from './i18n';
+import Languages from './Languages';
 
-const loadScene = () => import('./HoloScene');
+// The letters first: the room's signs and screens are painted with them as it is built. (Four seconds at most.)
+const FONTS = ["500 20px 'Space Grotesk'", "600 20px 'Space Grotesk'", "400 20px 'JetBrains Mono'", "500 20px 'JetBrains Mono'", "600 20px 'JetBrains Mono'"];
+const letters = Promise.race([
+  Promise.all(FONTS.map(f => document.fonts?.load(f, 'Aãç€→'))).catch(() => null),
+  new Promise(resolve => window.setTimeout(resolve, 4000))
+]);
+const loadScene = () => Promise.all([import('./HoloScene'), letters]).then(([scene]) => scene);
 const HoloScene = lazy(loadScene);
 
 const KONAMI = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
 // What the loading screen waits for, and how much of the wait each is. ('scene': all the room, made ready.)
-const BOOT_TASKS = { webgl: 0.04, fonts: 0.04, robot: 0.08, data: 0.04, scene: 0.8 };
+const BOOT_TASKS = { webgl: 0.04, fonts: 0.04, robot: 0.08, data: 0.02, sounds: 0.06, scene: 0.76 };
 const ANGER_LINES = {
   1: 'Ei! Isso faz cócegas.',
   3: 'Estou a tentar trabalhar aqui...',
@@ -105,8 +113,8 @@ function Experience() {
   const complete = useCallback(id => setTasks(t => (t[id] ? t : { ...t, [id]: true })), []);
 
   useEffect(() => {
-    if (document.fonts?.ready) document.fonts.ready.then(() => complete('fonts'));
-    else complete('fonts');
+    letters.then(() => complete('fonts'));
+    loadSounds().finally(() => complete('sounds'));
     loadScene().finally(() => complete('robot'));
     fetch(profile.cv, { method: 'HEAD' })
       .catch(() => null)
@@ -320,12 +328,18 @@ function Experience() {
     showScreen(id, info);
   }, [showScreen]);
   // The room and all that stands in it is there: only now can it be walked.
+  useLang(); // (every text below is said again when it changes)
   const [formed, setFormed] = useState(startIndex > 0);
   const onFormed = useCallback(() => setFormed(true), []);
   const enter = useCallback(() => {
     audio.unlock();
     // The terminal goes with LUX: give the keys back to the room (WASD walks).
     document.activeElement?.blur?.();
+    // Only now does the page take the mouse and the whole screen: while it loads, both are the visitor's.
+    // (The mouse first: asking for the screen uses up the click.)
+    const page = document.documentElement;
+    page.requestPointerLock?.()?.catch?.(() => {});
+    if (!document.fullscreenElement) page.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
     setStarted(true);
     controlRef.current?.wake();
   }, []);
@@ -626,6 +640,8 @@ function Experience() {
       {entered && robotReady && !started && (
         <button ref={enterRef} type="button" className="enter-btn" data-ui aria-label="Entrar" onClick={enter} />
       )}
+      {/* (HoloScene keeps them under that button.) */}
+      {entered && robotReady && !formed && <Languages gone={started} />}
       {screen && <ScreenNav at={screen} onGo={showScreen} onBack={leaveScreens} touch={(...how) => setupRef.current?.touch?.(screen, ...how)} />}
       {scope && <Eyepiece view={scope} planRef={planRef} />}
       {started && !screen && !scope && (

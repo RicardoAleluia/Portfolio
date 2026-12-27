@@ -3,6 +3,7 @@ import { profile } from '../content';
 import { axle, block, canvasTexture, disc, gear, glowParams, pad, plate, ringOf, ringOfScrews, screwSet, shell, stitches, tube, turned } from './kit';
 import { curvedSheet } from './platform';
 import { sideScreen } from './sidescreens';
+import { lang, locale } from '../i18n';
 
 // The command desk, in metres, built up from its parts: a top in three armoured segments with live
 // glass let into them, legs with levelling rams, three curved screens each on a jointed arm of its own,
@@ -280,9 +281,9 @@ export function buildDesk(kit, mainTexture) {
   const paintHud = () => {
     const now = new Date();
     const zone = { timeZone: profile.timeZone };
-    const at = now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', ...zone });
-    if (at === minute) return;
-    minute = at;
+    const at = now.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', ...zone });
+    if (at + lang() === minute) return;
+    minute = at + lang();
     const g = hud.getContext('2d');
     g.fillStyle = '#000';
     g.fillRect(0, 0, 1536, 256);
@@ -297,8 +298,8 @@ export function buildDesk(kit, mainTexture) {
     say(profile.status, 768, 204, 24, '#ffc88a', 'center');
     say(at, 40, 118, 78, '#dff6ff', 'left', 600);
     say(profile.location.toUpperCase(), 44, 156, 22, '#7fe3ff', 'left');
-    say(now.toLocaleDateString('pt-PT', { day: '2-digit', month: 'short', ...zone }), 1496, 118, 60, '#dff6ff', 'right', 600);
-    say(now.toLocaleDateString('pt-PT', { weekday: 'long', ...zone }).toUpperCase(), 1492, 156, 22, '#7fe3ff', 'right');
+    say(now.toLocaleDateString(locale(), { day: '2-digit', month: 'short', ...zone }), 1496, 118, 60, '#dff6ff', 'right', 600);
+    say(now.toLocaleDateString(locale(), { weekday: 'long', ...zone }).toUpperCase(), 1492, 156, 22, '#7fe3ff', 'right');
     g.strokeStyle = 'rgba(127,227,255,0.7)';
     g.lineWidth = 3;
     g.beginPath();

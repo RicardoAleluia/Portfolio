@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { stack } from '../content';
 import { buildRows } from './rows';
 import { axle, bakeGroup, block, canvasTexture, disc, plate, screwSet, tube, turned } from './kit';
+import { t } from '../i18n';
 
 // The server rack, in metres: a 19-inch cabinet, 40 units high, behind a glass door. From the top: patch
 // panel, switch and their cables; servers with their drives, each named after what Ricardo runs on it;
@@ -467,7 +468,7 @@ export function buildServers(kit) {
     });
     g.font = `400 36px ${SANS}`;
     let [line, y] = ['', 552];
-    part.split(' ').forEach(word => {
+    t(part).split(' ').forEach(word => {
       if (g.measureText(`${line} ${word}`).width > wide) (say(line, X, y, 36, '#dbe3e9', 400), (y += 50), (line = word));
       else line = line ? `${line} ${word}` : word;
     });

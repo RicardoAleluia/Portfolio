@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildCutLook, OPENS } from './cutlook';
-import { forgetPart } from './hull';
+import { feelPart, forgetPart, hullOf, touching } from './hull';
 import { block, canvasTexture, seeded } from './kit';
 import { buildPhysics } from './physics';
 import { openings } from './seal';
@@ -319,6 +319,47 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     piece.group.quaternion.copy(q).multiply(turned);
     if (done) piece.swing = null;
   };
+  // The dark under what has fallen: soft, and gone as it leaves the ground.
+  const SHADES = 40;
+  const shadeMap = tex(
+    canvasTexture(128, 128, (g, w) => {
+      const s = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+      [[0, 1], [0.35, 0.82], [0.62, 0.42], [0.85, 0.1], [1, 0]].forEach(([k, v]) => s.addColorStop(k, `rgba(0,0,0,${v})`));
+      g.clearRect(0, 0, w, w);
+      g.fillStyle = s;
+      g.fillRect(0, 0, w, w);
+    })
+  );
+  const pools = Array.from({ length: SHADES }, () => {
+    const it = mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), basic({ map: shadeMap, transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    it.visible = false;
+    it.renderOrder = 1;
+    return it;
+  });
+  const corner = new THREE.Vector3();
+  const shades = () => {
+    const own = pieces.filter(p => !p.fixed && !p.sheet && p.size.length() > 0.09).sort((x, y) => y.size.length() - x.size.length());
+    pools.forEach((pool, i) => {
+      const piece = own[i];
+      pool.visible = Boolean(piece?.body);
+      if (!pool.visible) return;
+      if (piece.body.isSleeping() && pool.userData.of === piece && pool.userData.done) return;
+      const { group, size } = piece;
+      // (How wide it is as it lies now.)
+      const [ex, ey, ez] = [0, 1, 2].map(k => {
+        corner.set(0, 0, 0);
+        ['x', 'y', 'z'].forEach(axis => ((o.set(0, 0, 0)[axis] = size[axis] / 2), o.applyQuaternion(group.quaternion), corner.setComponent(k, corner.getComponent(k) + Math.abs(o.getComponent(k)))));
+        return corner.getComponent(k);
+      });
+      const low = group.position.y - ey;
+      const down = physics.below(o.set(group.position.x, low + 0.012, group.position.z), 1.2, piece.body);
+      const gap = down === null ? 1 : Math.max(0, down - 0.012);
+      pool.position.set(group.position.x, down === null ? 0.003 : low + 0.012 - down + 0.003, group.position.z);
+      pool.scale.set(ex * 2.25 + 0.05 + gap * 0.3, 1, ez * 2.25 + 0.05 + gap * 0.3);
+      pool.material.opacity = 0.62 * Math.max(0, 1 - gap / 0.8);
+      Object.assign(pool.userData, { of: piece, done: piece.body.isSleeping() });
+    });
+  };
   const fall = dt => {
     pieces.forEach(piece => piece.swing && swing(piece, dt));
     if (!physics.ready) return;
@@ -336,7 +377,17 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       if (piece.fixed) return;
       const { body } = piece;
       if (!piece.flung) (body.setLinvel(v, true), body.setAngvel(w, true), (piece.flung = true));
-      if (body.isSleeping()) return;
+      if (body.isSleeping()) {
+        // (Come to rest with nothing under it: caught on something. It is shaken loose, a few times at most.)
+        if (piece.checked) return;
+        piece.checked = true;
+        const out = (piece.shaken ?? 0) < 6 && physics.rests(body);
+        if (!out) return;
+        piece.shaken = (piece.shaken ?? 0) + 1;
+        physics.slip(body, out);
+        Object.assign(piece, { age: 0.2, grips: false });
+      }
+      piece.checked = false;
       loose = true;
       piece.age += dt;
       if (piece.age > 0.75 && !piece.grips) (physics.grip(body, piece.kind), (piece.grips = true));
@@ -356,6 +407,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       }
       piece.was = body.linvel().y;
     });
+    shades();
     if (!loose) return;
     physics.refresh(roaming());
     physics.step(dt);
@@ -369,6 +421,12 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       if (piece.was < -0.7 && now - piece.was > 0.45) land(piece, -piece.was);
       piece.still = piece.body.isSleeping();
     });
+  };
+  // What was held up until now falls too.
+  const letGo = piece => {
+    if (!piece.fixed) return;
+    physics.lose(piece.body);
+    Object.assign(piece, { body: null, fixed: false, swing: null, grips: false });
   };
   const wake = piece => Object.assign(piece, { still: false, flung: false, age: 0, rung: false });
 
@@ -535,8 +593,11 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   const marks = [];
   const inverse = new THREE.Matrix4();
   const toRoom = object => new THREE.Matrix4().multiplyMatrices(inverse, object.matrixWorld);
-  const put = (object, geometry, material, order) => {
+  // (on: of each part of the mark, where the part of the object it lies on begins.)
+  const put = (object, geometry, material, order, parts, on) => {
     const it = mesh(geometry, material, object);
+    it.matrixWorld.copy(object.matrixWorld); // (it may be cut again before the next picture is drawn)
+    Object.assign(it.userData, { parts, on });
     it.layers.mask = object.layers.mask;
     it.renderOrder = order;
     it.receiveShadow = true;
@@ -592,11 +653,13 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     g.setAttribute('cut', new THREE.Float32BufferAttribute(cut, 4));
     g.setAttribute('across', new THREE.Float32BufferAttribute(across, 3));
     g.setIndex(index);
-    put(object, g, look.groove, 2);
+    const owner = i => partAt(object, line[i].corner)?.[0] ?? 0;
+    put(object, g, look.groove, 2, line.slice(1).map((_, i) => [i * 6, 6]), line.slice(1).map((_, i) => owner(i + 1)));
     const { tuft } = KINDS[kind];
     if (!tuft || hole) return;
     // What stands up out of it: splinters along its edges, or threads.
     const hairs = [];
+    const whose = [];
     const many = Math.min(tuft === 'thread' ? 34 : 22, Math.round(long / (tuft === 'thread' ? 0.011 : 0.022)));
     for (let k = 0; k < many; k++) {
       const s = (0.05 + 0.9 * ((k + Math.random()) / many)) * long;
@@ -606,20 +669,23 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       const half = open * Math.sin((Math.PI * s) / long) ** 0.5;
       const at = line[i - 1].p.clone().lerp(line[i].p, (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1] || 1)).addScaledVector(sides[i], side * half * 0.92);
       const along = line[i].p.clone().sub(line[i - 1].p).normalize();
+      whose.push(owner(i));
       if (tuft === 'thread') hairs.push(hair(at, new THREE.Vector3().addScaledVector(sides[i], -side * (0.2 + Math.random())).addScaledVector(along, any(0.9)).addScaledVector(n, 0.15 + Math.random() * 0.5), 0.004 + Math.random() * 0.011, 0.00022, tintOf(object.material, 1.5), 0.6));
       else hairs.push(hair(at, new THREE.Vector3().addScaledVector(along, any(1.5)).addScaledVector(n, 0.12 + Math.random() * 0.45).addScaledVector(sides[i], side * Math.random() * 0.3), 0.006 + Math.random() ** 2 * 0.024, 0.0006 + Math.random() * 0.0008, pick(PALE), 0.06));
     }
-    put(object, tufts(hairs, back), fringe, 0).castShadow = true;
+    const stubble = tufts(hairs, back);
+    put(object, stubble, fringe, 0, stubble.userData.parts, whose).castShadow = true;
   };
   const PALE = ['#c89a66', '#b98652', '#d9b382', '#9a6a3e'];
   const tintOf = (material, k = 1) => `#${colour.copy(material.color ?? colour.set('#555555')).multiplyScalar(material.map ? 0.32 * k : k).getHexString()}`;
   // A splinter, a thread, a wire: from `at`, leaning along `way`, so long and so thick, bent by `droop`.
   const hair = (at, way, long, thick, tint, droop, tip = null) => ({ at, way: way.normalize().clone(), long, thick, tint, droop, tip });
   const tufts = (hairs, back = null) => {
-    const [position, tints, index] = [[], [], []];
+    const [position, tints, index, parts] = [[], [], [], []];
     const [p, dir, u, v] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     hairs.forEach(({ at, way, long, thick, tint, droop, tip }) => {
       const steps = droop > 0.3 ? 5 : 1;
+      parts.push([index.length, steps * 24]);
       const bend = new THREE.Vector3(any(1), any(1) - 0.6, any(1)).multiplyScalar(droop);
       p.copy(at);
       dir.copy(way);
@@ -648,6 +714,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     g.setAttribute('color', new THREE.Float32BufferAttribute(tints, 3));
     g.setIndex(index);
     g.computeVertexNormals();
+    g.userData.parts = parts;
     return g;
   };
   // Along the outlines of a cut that went right through, on one of its two sides (out: the way that side looks).
@@ -684,6 +751,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     const g = tufts(hairs);
     const it = mesh(g.translate(-half.group.position.x, -half.group.position.y, -half.group.position.z), fringe, half.group);
     it.userData.mark = true;
+    it.userData.parts = g.userData.parts;
     it.castShadow = true;
   };
 
@@ -724,6 +792,9 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (source.index) g.setIndex(source.index.clone());
     const it = mesh(g, material, object);
+    it.matrixWorld.copy(object.matrixWorld);
+    it.userData.parts = object.userData.parts ?? [[0, source.index ? source.index.count : p.count]];
+    it.userData.on = it.userData.parts.map(([from]) => from);
     it.renderOrder = order;
     it.receiveShadow = true;
     it.userData.mark = true;
@@ -844,8 +915,8 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   const empty = (geometry, [from, count]) => {
     const { array, stride } = geometry.attributes.position;
     const [i, long] = [from * (stride ?? 3), count * 3];
-    emptied.push([geometry, i, array.slice(i, i + long)]);
-    forgetPart(geometry);
+    emptied.push([geometry, i, array.slice(i, i + long), from]);
+    forgetPart(geometry, from);
     for (let k = i; k < i + long; k += 3) array.copyWithin(k, i, i + 3);
     geometry.attributes.position.addUpdateRange(i, long);
     geometry.attributes.position.needsUpdate = true;
@@ -957,13 +1028,16 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     else if (foot) stays = blow.plane.distanceToPoint(foot) > 0 ? 1 : 0;
     else if (halves[0].length && halves[1].length) stays = low(halves[0]) < low(halves[1]) - 0.02 ? 0 : low(halves[1]) < low(halves[0]) - 0.02 ? 1 : tall(halves[0]) > tall(halves[1]) ? 0 : 1;
     let root0 = null;
+    // (Only what the foot itself is on: anything else there has nothing to hold it.)
+    const footed = ({ hulls }) => !foot || hulls.some(({ low: l, high: h }) => foot.distanceTo(b.set(Math.min(h[0], Math.max(l[0], foot.x)), Math.min(h[1], Math.max(l[1], foot.y)), Math.min(h[2], Math.max(l[2], foot.z)))) < 0.12);
     if (!both && still !== false && halves[stays]?.length) root0 = halves[stays].reduce((best, it) => ((foot ? it.box.distanceToPoint(foot) < best.box.distanceToPoint(foot) - 1e-4 : it.box.min.y < best.box.min.y) ? it : best));
+    if (root0 && !footed(root0)) root0 = null;
     return halves.flatMap((list, side) =>
       list.map(half => {
         const long = half.box.getSize(a).length();
         // (What is pinned up stays wherever a pin still holds it.)
         const mine = pins?.filter(p => blow.plane.distanceToPoint(p) > 0 === side > 0 && half.box.distanceToPoint(p) < 0.012);
-        const stay = mine ? mine.length > 0 : half === root0 && !stands;
+        const stay = mine ? mine.length > 0 && long > 0.1 : half === root0 && !stands;
         // (Too little to be worth keeping, or too many already.)
         if (long < 0.012 || (!stay && long < 0.07 && pieces.length >= PIECES)) return null;
         if (kind === 'fabric' && half !== root0 && long > 0.1 && cord(half)) return null;
@@ -1095,7 +1169,6 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     const wide = box.clone().expandByScalar(0.006);
     const deep = long < 0.22 ? box.clone().expandByScalar(0.0005) : null; // (what reaches into a small one is fixed on it too: a mug's handle)
     const base = thingOf(object)?.object ?? null;
-    const sources = [];
     const taken = [];
     around(box.getCenter(new THREE.Vector3()), long, wide).forEach(({ mesh: other, matrix }) => {
       if ((thingOf(other)?.object ?? null) !== base || other.userData.fast) return;
@@ -1106,20 +1179,192 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         if (!mine && !((wide.containsPoint(at.getCenter(b)) || (deep && !deep.isEmpty() && deep.intersectsBox(at))) && at.getSize(c).length() < size.length() * 1.05 && at.getSize(c).length() > 0)) return;
         ranges.push(r);
       });
-      if (ranges.length) (sources.push({ mesh: other, ranges, matrix, torn: true }), taken.push([other, ranges]));
+      if (ranges.length) taken.push([other, ranges, matrix]);
     });
-    if (!sources.length) return false;
-    const halves = slice(sources, long > 0.16 && blow.kind === 'cut' ? blow.plane : null, thingOf(object) && !thingOf(object).plain ? coreOf : solidly);
-    taken.forEach(([from, ranges]) => ranges.forEach(r => (empty(from.geometry, r), physics.away(from, from.userData.parts ? r[0] : null))));
+    if (!taken.length) return false;
+    takeOff(taken, blow, { plane: long > 0.16 && blow.kind === 'cut' ? blow.plane : null, kind, of: thingOf(object) });
+    return true;
+  };
+  // Parts of merged meshes ([mesh, its ranges, its matrix]) come away from where they were, with the marks and the screws on them.
+  // of: the thing they were part of; blow: null, if they only fall.
+  const takeOff = (taken, blow, { plane = null, kind, of = null }) => {
+    const sources = taken.map(([it, ranges, matrix]) => ({ mesh: it, ranges, matrix, torn: true }));
+    const wiped = [];
+    const off = [];
+    taken.forEach(([it, ranges, matrix]) => {
+      const starts = new Set(ranges.map(r => r[0]));
+      hullsOf(it, matrix).forEach(({ start, hull }) => starts.has(start) && off.push(hull));
+      it.children.forEach(mark => {
+        const { on, parts } = mark.userData;
+        if (!mark.userData.mark || !on || !mark.layers.mask) return;
+        const mine = parts.filter((_, i) => starts.has(on[i]));
+        if (mine.length) (sources.push({ mesh: mark, ranges: mine, matrix }), wiped.push([mark, mine]));
+      });
+    });
+    const studs = studsOn(off, of?.object ?? null);
+    sources.push(...studs);
+    const halves = slice(sources, plane, of && !of.plain ? coreOf : solidly);
+    taken.forEach(([from, ranges]) => {
+      if (!lacks.has(from)) lacks.set(from, new Set());
+      ranges.forEach(r => (empty(from.geometry, r), lacks.get(from).add(r[0]), physics.away(from, from.userData.parts ? r[0] : null)));
+    });
+    wiped.forEach(([mark, mine]) => {
+      const { index } = mark.geometry;
+      if (index) mine.forEach(([from, many]) => index.array.fill(index.array[from], from, from + many));
+      else mine.forEach(([from, many]) => {
+        const { array } = mark.geometry.attributes.position;
+        for (let k = from * 3; k < (from + many) * 3; k += 3) array.copyWithin(k, from * 3, from * 3 + 3);
+      });
+      (index ?? mark.geometry.attributes.position).needsUpdate = true;
+    });
+    studs.forEach(({ mesh: it, which }) => which.forEach(i => (it.getMatrixAt(i, m4), pop(it, i, m4))));
+    gone.push(...off);
     const parted = halves[0].length && halves[1].length;
     halves.forEach((list, side) =>
       list.forEach(half => {
         if (half.box.getSize(a).length() < 0.012 || pieces.length >= PIECES + 8) return;
-        if (parted) frayed(half, blow.plane.normal.clone().multiplyScalar(side ? -1 : 1));
-        kickOff(freed(half, { kind, plain: !thingOf(object) || thingOf(object).plain }), parted ? blow.plane : null, side ? 1 : -1, blow, 1.2);
+        if (parted) frayed(half, plane.normal.clone().multiplyScalar(side ? -1 : 1));
+        const piece = freed(half, { kind, plain: !of || of.plain });
+        if (blow) kickOff(piece, parted ? plane : null, side ? 1 : -1, blow, 1.2);
       })
     );
-    return true;
+  };
+
+  // --- What held what up -------------------------------------------------------------------------------------------------------------------------------
+  // Every part of the room as its hull, found once; and which parts are no longer there.
+  const known = new WeakMap(); // mesh → { of (its matrix then), box, list: [{ start, count, hull }] }
+  const lacks = new Map(); // mesh → where its parts that are gone begin
+  let gone = []; // (the hulls of what this blow took away)
+  const hullsOf = (it, matrix) => {
+    const was = known.get(it);
+    if (was && was.of.elements.every((x, i) => Math.abs(x - matrix.elements[i]) < 1e-4)) return was.list;
+    const { geometry } = it;
+    const lie = layout(geometry.attributes.position);
+    const box = new THREE.Box3();
+    const list = [];
+    (it.userData.parts ?? [[0, geometry.index ? geometry.index.count : geometry.attributes.position.count]]).forEach(([start, count]) => {
+      if (lacks.get(it)?.has(start)) return;
+      const hull = hullOf(feelPart(geometry, lie, start, count), matrix.elements);
+      if (!hull) return;
+      list.push({ start, count, hull });
+      box.expandByPoint(a.fromArray(hull.low)).expandByPoint(a.fromArray(hull.high));
+    });
+    known.set(it, { of: matrix.clone(), box, list });
+    return list;
+  };
+  // The small things there are many of (screws) that sit on these hulls: [{ mesh, matrix, which }].
+  const dot = { points: new Float32Array(3), low: [0, 0, 0], high: [0, 0, 0] };
+  const studsOn = (hulls, base) => {
+    const list = [];
+    if (!hulls.length) return list;
+    const all = hulls.reduce((box, { low, high }) => box.expandByPoint(a.fromArray(low)).expandByPoint(a.fromArray(high)), new THREE.Box3()).expandByScalar(0.006);
+    const walk = x => {
+      if (!x.visible || x.userData.wreck || x.userData.spared) return;
+      if (x.isInstancedMesh && x.layers.mask && !isGlow(x.material) && x.material.userData.kind !== 'leaf' && (thingOf(x)?.object ?? null) === base) {
+        const matrix = toRoom(x);
+        const which = new Set();
+        for (let i = 0; i < x.count; i++) {
+          x.getMatrixAt(i, m4);
+          if (Math.abs(m4.elements[0]) + Math.abs(m4.elements[1]) + Math.abs(m4.elements[2]) < 1e-9) continue;
+          a.setFromMatrixPosition(m4).applyMatrix4(matrix);
+          if (!all.containsPoint(a)) continue;
+          a.toArray(dot.points), a.toArray(dot.low), a.toArray(dot.high);
+          if (hulls.some(hull => touching(hull, dot, 0.005))) which.add(i);
+        }
+        if (which.size) list.push({ mesh: x, matrix, which });
+      }
+      x.children.forEach(walk);
+    };
+    everything(walk);
+    return list;
+  };
+  // Is it something that holds others up by itself: big and part of the room, or on the floor, or pinned to the wall?
+  const BIG = 0.75;
+  // What touched what is gone, and now hangs from nothing, comes down as well; and what was on that, and so on.
+  const settle = () => {
+    for (let round = 0; gone.length && round < 6; round++) {
+      const lost = gone;
+      gone = [];
+      const solids = [];
+      const walk = x => {
+        if (x === root || !x.visible || x.userData.wreck || x.userData.spared) return;
+        if (x.isMesh && !x.isInstancedMesh && x.layers.mask & 1 && !Array.isArray(x.material) && (!isGlow(x.material) || x.userData.solid) && x.geometry.attributes.position?.count > 2 && !x.isReflector) {
+          const matrix = toRoom(x);
+          hullsOf(x, matrix);
+          solids.push({ mesh: x, matrix, thing: thingOf(x), ...known.get(x) });
+        }
+        x.children.forEach(walk);
+      };
+      everything(walk);
+      const props = pieces.filter(p => p.fixed).flatMap(whereabouts);
+      const nodes = new Map(); // (a part of the room, or a thing with all its parts)
+      const nodeOf = (solid, part) => {
+        const key = solid.thing ?? `${solid.mesh.id}|${part.start}`;
+        if (!nodes.has(key)) nodes.set(key, { thing: solid.thing, solid, part, hulls: solid.thing ? solids.filter(s => s.thing === solid.thing).flatMap(s => s.list.filter(p => !lacks.get(s.mesh)?.has(p.start)).map(p => p.hull)) : [part.hull] });
+        return nodes.get(key);
+      };
+      const near = (hulls, gap) => {
+        const found = new Set();
+        const all = hulls.reduce((box, { low, high }) => box.expandByPoint(a.fromArray(low)).expandByPoint(a.fromArray(high)), new THREE.Box3()).expandByScalar(gap);
+        solids.forEach(solid => {
+          if (!all.intersectsBox(solid.box)) return;
+          const without = lacks.get(solid.mesh);
+          solid.list.forEach(part => {
+            if (without?.has(part.start)) return;
+            if (hulls.some(hull => hull !== part.hull && touching(hull, part.hull, gap))) found.add(nodeOf(solid, part));
+          });
+        });
+        return found;
+      };
+      const holds = ({ thing: it, solid, hulls }) => (it ? Boolean(it.pins || it.pane) : hulls[0].size > BIG) || solid.mesh.userData.fast || hulls.some(h => h.low[1] < 0.02) || hulls.some(h => props.some(p => touching(h, p, 0.012)));
+      const settled = new Map(); // node → whether it is held
+      near(lost, 0.006).forEach(seed => {
+        if (settled.has(seed)) return;
+        const group = new Set([seed]);
+        const queue = [seed];
+        let held = false;
+        while (queue.length && !held) {
+          const node = queue.pop();
+          if (settled.get(node) || holds(node) || group.size > 90) held = true;
+          else near(node.hulls, 0.012).forEach(next => group.has(next) || (group.add(next), queue.push(next)));
+        }
+        group.forEach(node => settled.set(node, held));
+        if (held) return;
+        const loose = new Map();
+        group.forEach(node => {
+          if (node.thing) return release(node.thing, node.hulls);
+          const { mesh: it, matrix } = node.solid;
+          if (!loose.has(it)) loose.set(it, [it, [], matrix]);
+          loose.get(it)[1].push([node.part.start, node.part.count]);
+        });
+        if (loose.size) takeOff([...loose.values()], null, { kind: kindOf([...loose.keys()][0].material) });
+      });
+    }
+    gone = [];
+  };
+  // The hulls of a piece, where it is now.
+  const whereabouts = ({ group, hulls }) =>
+    hulls.map(({ points, size }) => {
+      const at = new Float32Array(points.length);
+      const [low, high] = [[1e9, 1e9, 1e9], [-1e9, -1e9, -1e9]];
+      for (let i = 0; i < points.length; i += 3) {
+        a.fromArray(points, i).applyQuaternion(group.quaternion).add(group.position).toArray(at, i);
+        for (let k = 0; k < 3; k++) (low[k] = Math.min(low[k], at[i + k])), (high[k] = Math.max(high[k], at[i + k]));
+      }
+      return { points: at, size, low, high };
+    });
+  const hullsIn = object => sourcesOf(object).flatMap(({ mesh: x, matrix }) => (x.isInstancedMesh || x.userData.mark ? [] : hullsOf(x, matrix).filter(p => !lacks.get(x)?.has(p.start)).map(p => p.hull)));
+  // A thing that nothing holds any more falls as it is.
+  const release = (it, hulls) => {
+    const { object } = it;
+    if (!object.visible) return;
+    it.before?.(null, { eye: b.set(0, 0, 0).clone(), way: new THREE.Vector3(0, -1, 0), along: new THREE.Vector3(), kind: 'cut' }, api);
+    const whole = it.parts === false;
+    const [list] = slice(sourcesOf(object, whole), null, it.plain ? solidly : coreOf, whole);
+    hide(object, true);
+    list.forEach(half => freed(half, { kind: it.kind ?? 'wood', whole, stands: true, local: it.local, from: it, plain: it.plain }));
+    Object.assign(it, { hits: Math.max(it.hits, it.cutAt === Infinity ? 1 : it.cutAt), broken: true });
+    gone.push(...hulls);
   };
 
   // The small things there are many of (keys, screws, leaves) the blade's way goes through.
@@ -1240,11 +1485,23 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     };
     let line = [];
     const lines = [];
+    // (Between two places the blade met, is there anything? A mark must not hang over a gap.)
+    const joined = (h0, h1) => {
+      const back = h1.matrix.clone().invert();
+      const scale = h1.matrix.getMaxScaleOnAxis();
+      from.copy(eye).applyMatrix4(back);
+      return [0.25, 0.5, 0.75].every(k => {
+        const p = h0.p.clone().lerp(h1.p, k);
+        const far = p.distanceTo(eye);
+        const met = pierce(h1.mesh.geometry, from, to.copy(p).sub(eye).normalize().transformDirection(back), (far + 0.02) / scale);
+        return met && Math.abs(met.t * scale - far) < 0.006;
+      });
+    };
     const close = () => (line.length && lines.push(line), (line = []));
     hits.forEach(h => {
       if (!h || !blow.hits.includes(h)) return close();
       const before = line[line.length - 1];
-      if (before && (before.mesh !== h.mesh || before.p.distanceTo(h.p) > 0.12 || before.n.dot(h.n) < 0.35)) close();
+      if (before && (before.mesh !== h.mesh || before.p.distanceTo(h.p) > 0.12 || before.n.dot(h.n) < 0.35 || !joined(before, h))) close();
       line.push(h);
     });
     close();
@@ -1280,13 +1537,14 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         if (it.still || !it.sheet || !stab) {
           if (!stab && !it.whole && long > (it.sheet ? 0.03 : 0.05)) {
             const home = it.home.clone().multiply(m4.compose(it.group.position, it.group.quaternion, b.set(1, 1, 1)).clone().invert());
-            const parts = sever(it.group, blow, { kind: it.kind, sheet: it.sheet, home, foot: it.local && !it.fixed ? it.group.position.clone() : it.foot, stands: it.stands, pins: it.fixed ? it.pins : null, local: it.local, hit, from: it.from, plain: it.plain, still: it.fixed ? null : false });
+            if (it.fixed) gone.push(...whereabouts(it));
+            const parts = sever(it.group, blow, { kind: it.kind, sheet: it.sheet, home, foot: it.local && !it.fixed ? it.group.position.clone() : it.foot, stands: it.stands, pins: it.fixed ? it.pins : null, local: it.local, hit, from: it.from, plain: it.plain, still: it.fixed && it.pins ? null : false });
             // (What was on its way goes on.)
             if (it.body && !it.fixed) parts.forEach(p => p.v.add(it.body.linvel()));
             it.from?.onSplit?.(it, blow, parts);
             it.group.traverse(x => x.layers && hidden.splice(0, hidden.length, ...hidden.filter(([y]) => y !== x)));
             drop(it);
-          } else (wake(it), it.v.copy(way).multiplyScalar(1.1).setY(1), it.w.set(any(5), any(5), any(5)));
+          } else if (!it.fixed || !stab) (letGo(it), wake(it), it.v.copy(way).multiplyScalar(1.1).setY(1), it.w.set(any(5), any(5), any(5)));
         }
         return;
       }
@@ -1302,6 +1560,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         const kind = it.kind ?? k;
         it.broken = true;
         it.before?.(hit, blow, api);
+        gone.push(...hullsIn(it.object));
         const parts = sever(it.object, blow, { kind, foot: it.foot?.() ?? null, both: it.both, sheet: it.sheet, chain: it.chain, along: it.along, local: it.local, stands: it.stands, pins: it.pins?.(), from: it, plain: it.plain, hit });
         it.onSplit?.(null, blow, parts);
         it.onCut?.(hit, blow, api, parts);
@@ -1311,9 +1570,10 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         if (!gone && it.parts !== false && it.cutAt === Infinity) knock(hit, blow, k);
       }
     });
-    if (hidden.length + emptied.length > had) {
-      // What was lying on it comes down with it.
-      physics.stir();
+    if (gone.length) settle();
+    // What was lying on it comes down with it.
+    physics.stir();
+    if (hidden.length + emptied.length > had || pieces.length) {
       chips.high.forEach((s, i) => chips.live.set(i, Object.assign(s, { v: new THREE.Vector3(), w: new THREE.Vector3(any(4), any(4), any(4)) })));
       chips.high.clear();
       falls.forEach(f => {
@@ -1428,6 +1688,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     if (k >= 1) restore();
   };
   const restore = () => {
+    pools.forEach(pool => (pool.visible = false));
     [...pieces].forEach(drop);
     falls.splice(0).forEach(f => (f.it.removeFromParent(), f.it.geometry.dispose()));
     marks.splice(0).forEach(remove);
@@ -1439,14 +1700,17 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       p.mesh.instanceMatrix.needsUpdate = true;
     });
     hidden.splice(0).reverse().forEach(([x, mask]) => (x.layers.mask = mask));
-    emptied.splice(0).forEach(([geometry, i, numbers]) => {
+    emptied.splice(0).forEach(([geometry, i, numbers, from]) => {
       geometry.attributes.position.array.set(numbers, i);
-      forgetPart(geometry);
+      forgetPart(geometry, from);
       geometry.attributes.position.addUpdateRange(i, numbers.length);
       geometry.attributes.position.needsUpdate = true;
     });
     popped.splice(0).forEach(([it, i, matrix]) => (it.setMatrixAt(i, matrix), (it.instanceMatrix.needsUpdate = true)));
     tired.clear();
+    lacks.forEach((_, it) => known.delete(it));
+    lacks.clear();
+    gone = [];
     sputters = [];
     things.forEach(t => {
       if (t.hits) t.onRepair?.();
@@ -1473,6 +1737,12 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     physics,
     /** Finds what of the things is open (seal.js), in good time and a little at a time: `turn` waits for a quiet moment. */
     async study(turn) {
+      const solids = [...physics.entries.keys()];
+      for (const it of solids) {
+        if (!it.geometry.attributes.position || !it.parent) continue;
+        hullsOf(it, toRoom(it));
+        if ((studied += (it.userData.parts?.length ?? 1) * 40) > 6000) (await turn(), (studied = 0));
+      }
       for (const { object } of [...things])
         for (const { mesh: it } of sourcesOf(object)) {
           if (it.isInstancedMesh) continue;

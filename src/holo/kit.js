@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patch } from './scan';
+import { onLang, speaks } from '../i18n';
 
 // The workshop's kit: machined shapes, real materials and socket-head screws, all in metres. The arms,
 // the bench, the suits, the reactor and the hologram table are put together from it.
@@ -12,8 +13,15 @@ export const canvasTexture = (width, height, paint, colour = true) => {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  paint(canvas.getContext('2d'), width, height);
+  const g = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
+  // (What has words on it is painted again in the other language.)
+  if (speaks(() => paint(g, width, height)))
+    onLang(() => {
+      g.reset?.();
+      paint(g, width, height);
+      texture.needsUpdate = true;
+    });
   if (colour) texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;

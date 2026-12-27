@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { profile } from '../content';
+import { lang, locale, t } from '../i18n';
 
 // The page on the guide robot's tablet: how it is doing, a sign for the place, what it says, and the line of its round
 // with a mark where it is. Few words, large: it is read from a couple of metres away.
@@ -103,11 +104,11 @@ export function buildRoverPage() {
     const now = performance.now();
     if (now > checked) {
       checked = now + 1000;
-      clock = new Date().toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: profile.timeZone });
+      clock = new Date().toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: profile.timeZone });
       written = document.fonts?.check(`700 40px 'Space Grotesk'`);
     }
     const along = Math.round(page.at * 24) / 24;
-    const key = [page.state, page.sign, page.kicker, page.title, page.text, along, clock, written].join('|');
+    const key = [page.state, page.sign, page.kicker, page.title, page.text, along, clock, written, lang()].join('|');
     if (key === drawn) return;
     drawn = key;
     const right = PAGE_W - PAD;
@@ -155,7 +156,7 @@ export function buildRoverPage() {
     g.font = `500 60px ${SANS}`;
     g.fillStyle = '#dbe2ea';
     let [row, y] = ['', 492];
-    page.text.split(' ').forEach(word => {
+    t(page.text).split(' ').forEach(word => {
       if (row && g.measureText(`${row} ${word}`).width > right - PAD) (g.fillText(row, PAD, y), (row = word), (y += 78));
       else row = row ? `${row} ${word}` : word;
     });

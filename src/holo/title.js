@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onLang } from '../i18n';
 
 // The entrance title. Two holographic beams shoot out of projectors on the left and right walls,
 // meet in the middle with a flash, and from there their heads run back out, writing
@@ -168,6 +169,11 @@ export function buildTitleBeams() {
     paintTitle(canvas);
     paintEnter(enterCanvas);
     map.needsUpdate = enterMap.needsUpdate = true;
+  });
+
+  onLang(() => {
+    paintEnter(enterCanvas);
+    enterMap.needsUpdate = true;
   });
 
   // Pure light: added to what is there, leaving the canvas's alpha alone (it lies over the room).

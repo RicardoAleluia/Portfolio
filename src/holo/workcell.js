@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { stack } from '../content';
 import { buildArm } from './arm';
 import { axle, bakeGroup, block, canvasTexture, disc, glowParams, plate, ringOf, ringOfScrews, screwSet, tube, turned } from './kit';
 import { buildKey } from './keys';
@@ -531,10 +530,8 @@ export function buildWorkcell(kit) {
     // The middle.
     const mid = w / 2;
     const doing = mode === 'seguir' ? 'A seguir o visitante' : steps[index].note;
-    // (Each cell they build is one of the technologies Ricardo works with.)
-    say('MÓDULO EM MONTAGEM', mid, 34, 18, '#7fe3ff', 'center');
-    say(stack[built % stack.length], mid, 88, 50, '#ffffff', 'center', "'Space Grotesk', system-ui, sans-serif", 600);
-    say(doing, mid, 128, 24, '#ffc88a', 'center');
+    say('CÉLULA DE MONTAGEM', mid, 40, 18, '#7fe3ff', 'center');
+    say(doing, mid, 104, 34, '#ffffff', 'center', "'Space Grotesk', system-ui, sans-serif", 600);
     const done = mode === 'trabalhar' ? (index + clock / steps[index].seconds) / steps.length : 0;
     const [x0, x1] = [mid - 250, mid + 250];
     for (let k = 0; k < 50; k++) {

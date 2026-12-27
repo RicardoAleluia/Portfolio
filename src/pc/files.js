@@ -1,4 +1,5 @@
 import { profile, projects, sections } from '../content';
+import { locale, t } from '../i18n';
 import { SKILLS as SKILLS_BY_GROUP } from '../skills';
 
 // What is on the computer: folders and files, all of it from the site's own content (content.js).
@@ -102,11 +103,11 @@ export const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLo
 export const find = (words, among = everything) => {
   const want = fold(words.trim());
   if (!want) return [];
-  return among.filter(node => fold(node.name).includes(want));
+  return among.filter(node => fold(t(node.name)).includes(want));
 };
 export const sizeOf = node => {
   if (node.kind === 'folder') return `${node.children.length} ${node.children.length === 1 ? 'item' : 'itens'}`;
-  if (node.kind === 'text') return `${Math.max(1, Math.round((new TextEncoder().encode(node.text).length / 1024) * 10) / 10).toLocaleString('pt-PT')} KB`;
+  if (node.kind === 'text') return `${Math.max(1, Math.round((new TextEncoder().encode(t(node.text)).length / 1024) * 10) / 10).toLocaleString(locale())} KB`;
   return '';
 };
 export { course, lusora, plain };

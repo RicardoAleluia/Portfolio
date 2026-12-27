@@ -32,8 +32,58 @@ export function feelPart(geometry, lie, start, many) {
   if (!parts.has(start)) parts.set(start, feel(lie.array, lie, start, many, geometry.index?.array ?? null));
   return parts.get(start);
 }
-/** Its points are no longer what they were. */
-export const forgetPart = geometry => known.delete(geometry);
+/** Its points are no longer what they were (start: only those of the part that begins there). */
+export const forgetPart = (geometry, start = null) => (start === null ? known.delete(geometry) : known.get(geometry)?.delete(start));
+
+/** Is it hollow or bent: does much of its surface lie well inside its own hull? (felt: what `feel` found.) */
+export function hollow(array, { stride, offset }, start, many, index, felt) {
+  const far = WAYS.map(way => {
+    let most = -Infinity;
+    for (let i = 0; i < felt.length; i += 3) most = Math.max(most, way[0] * felt[i] + way[1] * felt[i + 1] + way[2] * felt[i + 2]);
+    return most;
+  });
+  // (How thick it is each way, and how deep in counts as inside.)
+  const least = Math.max(...far.map((d, w) => d + far[WAYS.length - 1 - w])) * 0.07;
+  const every = Math.max(1, Math.floor(many / 360));
+  let [inside, all] = [0, 0];
+  for (let i = 0; i < many; i += every) {
+    const k = (index ? index[start + i] : start + i) * stride + offset;
+    let deep = Infinity;
+    for (let w = 0; w < WAYS.length && deep > least; w++) deep = Math.min(deep, far[w] - WAYS[w][0] * array[k] - WAYS[w][1] * array[k + 1] - WAYS[w][2] * array[k + 2]);
+    if (deep > least) inside += 1;
+    all += 1;
+  }
+  return inside > all * 0.22;
+}
+
+/**
+ * A big part in bits, a hull's points each (as `feel` finds them): what is hollow or bent is then not taken for full.
+ * box: { low, high }, where its corners are once seen through `matrix` (elements, or null).
+ */
+export function feelBits(array, { stride, offset }, start, many, index, { low, high }, matrix = null) {
+  const cells = [0, 1, 2].map(k => (high[k] - low[k] > 0.36 ? 4 : high[k] - low[k] > 0.1 ? 3 : 1));
+  const own = new Map();
+  const p = [0, 0, 0];
+  for (let t = 0; t + 2 < many; t += 3) {
+    p[0] = p[1] = p[2] = 0;
+    for (let c = 0; c < 3; c++) {
+      const at = (index ? index[start + t + c] : start + t + c) * stride + offset;
+      const [x, y, z] = [array[at], array[at + 1], array[at + 2]];
+      for (let k = 0; k < 3; k++) p[k] += (matrix ? matrix[k] * x + matrix[4 + k] * y + matrix[8 + k] * z + matrix[12 + k] : [x, y, z][k]) / 3;
+    }
+    let cell = 0;
+    for (let k = 0; k < 3; k++) cell = cell * 4 + Math.min(cells[k] - 1, Math.max(0, Math.floor(((p[k] - low[k]) / (high[k] - low[k] || 1)) * cells[k])));
+    if (!own.has(cell)) own.set(cell, []);
+    own.get(cell).push(t);
+  }
+  return [...own.values()].map(list => {
+    const corners = new Uint32Array(list.length * 3);
+    list.forEach((t, i) => {
+      for (let c = 0; c < 3; c++) corners[i * 3 + c] = index ? index[start + t + c] : start + t + c;
+    });
+    return feel(array, { stride, offset }, 0, corners.length, corners);
+  });
+}
 
 /**
  * The hull of the points `feel` found, seen through `matrix` (elements, or null): { points (Float32Array), size, half

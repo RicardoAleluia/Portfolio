@@ -6,6 +6,7 @@ import { course, everything, find, fold, lusora, nodeOf, pathOf, PHOTOS, PLACES,
 import { iconUrl } from './icons';
 import { setLook, WALLPAPERS } from './look';
 import { Bars } from './scroll';
+import { locale, t } from '../i18n';
 
 // The computer's programs. Each is { name, icon, w, h, open(arg) → its first state, Body }. A Body is given `st`, its
 // state, and `set(patch)`: nothing is kept inside, since every strip of the curved screen draws its own copy of it.
@@ -122,8 +123,8 @@ const Notes = {
   icon: 'notes',
   w: 560,
   h: 380,
-  open: id => ({ id, words: blank(kept.get(id) ?? nodeOf(id)?.text ?? '') }),
-  title: st => `${st.words.text !== (nodeOf(st.id)?.text ?? '') ? '● ' : ''}${nodeOf(st.id)?.name ?? 'Sem título.txt'}`,
+  open: id => ({ id, words: blank(kept.get(id) ?? t(nodeOf(id)?.text ?? '')) }),
+  title: st => `${st.words.text !== t(nodeOf(st.id)?.text ?? '') ? '● ' : ''}${t(nodeOf(st.id)?.name ?? 'Sem título.txt')}`,
   iconOf: () => 'text',
   Body({ st, set }) {
     const { text, b } = st.words;
@@ -280,11 +281,11 @@ const say = (t, c) => ({ t, c });
 const run = (line, { open, close }) => {
   const [word, ...rest] = line.trim().split(/\s+/);
   const about = rest.join(' ');
-  const one = (among = everything) => among.find(n => fold(n.name) === fold(about)) ?? find(about, among)[0];
+  const one = (among = everything) => among.find(n => fold(t(n.name)) === fold(about)) ?? find(about, among)[0];
   switch (fold(word)) {
     case 'ajuda':
     case 'help':
-      return HELP.map(([a, b]) => say(`  ${a.padEnd(18)}${b}`));
+      return HELP.map(([a, b]) => say(`  ${t(a).padEnd(18)}${t(b)}`));
     case 'ls':
     case 'dir': {
       const node = about ? one(everything.filter(n => n.kind === 'folder')) : nodeOf('desktop');
@@ -297,23 +298,26 @@ const run = (line, { open, close }) => {
     }
     case 'abrir':
     case 'open': {
-      const app = Object.entries(APPS).find(([id, a]) => about && (fold(a.name).startsWith(fold(about)) || id === fold(about)));
+      const app = Object.entries(APPS).find(([id, a]) => about && (fold(t(a.name)).startsWith(fold(about)) || id === fold(about)));
       const node = !app && about && one();
       if (!app && !node) return [say(about ? `abrir: não encontro "${about}"` : 'abrir: falta o nome', 'bad')];
       window.setTimeout(() => open(app ? app[0] : `file:${node.id}`), 120);
-      return [say(`A abrir ${app ? app[1].name : node.name}`, 'dim')];
+      return [say(t(`A abrir ${app ? app[1].name : node.name}`), 'dim')];
     }
     case 'sobre':
+    case 'about':
     case 'whoami':
-      return [say(profile.fullName, 'key'), say(profile.role), say(profile.tagline), ...profile.facts.map(([k, v]) => say(`  ${k.padEnd(12)}${v}`))];
+      return [say(profile.fullName, 'key'), say(profile.role), say(profile.tagline), ...profile.facts.map(([k, v]) => say(`  ${t(k).padEnd(12)}${t(v)}`))];
     case 'areas':
       return AREAS.flatMap(a => [say(a.title, 'key'), ...a.does.map(d => say(`  ${d}`))]);
     case 'stack':
       return [0, 1, 2, 3, 4, 5].map(r => say(`  ${stack.slice(r * 4, r * 4 + 4).map(s => s.padEnd(14)).join('')}`)).filter(l => l.t.trim());
     case 'contactos':
+    case 'contacts':
       return [say(`  Email       ${profile.email}`), ...profile.links.map(l => say(`  ${l.label.padEnd(12)}${plain(l.href)}`))];
     case 'data':
-      return [say(new Date().toLocaleString('pt-PT', { dateStyle: 'full', timeStyle: 'short', timeZone: profile.timeZone }))];
+    case 'date':
+      return [say(new Date().toLocaleString(locale(), { dateStyle: 'full', timeStyle: 'short', timeZone: profile.timeZone }))];
     case 'sair':
     case 'exit':
       close();
@@ -359,7 +363,7 @@ const Terminal = {
       <div className="tm pc-scroll" data-line={20} onClick={event => event.currentTarget.querySelector('input')?.focus()}>
         <Bars />
         {st.lines.map((l, i) => (
-          <p key={i} className={l.c ? `is-${l.c}` : undefined}>
+          <p key={i} className={l.c ? `is-${l.c}` : undefined} translate={l.prompt ? 'no' : undefined}>
             {l.prompt && prompt}
             {l.t || ' '}
           </p>
@@ -407,7 +411,7 @@ const Code = {
   w: 940,
   h: 520,
   open: () => ({ path: SOURCES[0].path, top: 0, ready: 0 }),
-  title: st => `${SOURCES.find(s => s.path === st.path).name} · escritório`,
+  title: st => t(`${SOURCES.find(s => s.path === st.path).name} · escritório`),
   Body({ st, set, win }) {
     const lines = read.get(st.path);
     useEffect(() => {
@@ -434,9 +438,9 @@ const Code = {
           <Bars />
           <div style={{ height: (lines?.length ?? 1) * LINE }}>
             {lines?.slice(first, first + count).map((pieces, i) => (
-              <p key={first + i} style={{ top: (first + i) * LINE }}>
+              <p key={first + i} style={{ top: (first + i) * LINE }} translate="no">
                 <i>{first + i + 1}</i>
-                {pieces.map(([kind, words], k) => (kind ? <span key={k} className={`is-${kind}`}>{words}</span> : words))}
+                {pieces.map(([kind, words], k) => (kind ? <span key={k} className={`is-${kind}`} translate="no">{words}</span> : words))}
               </p>
             ))}
           </div>

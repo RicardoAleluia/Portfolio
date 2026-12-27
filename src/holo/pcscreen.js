@@ -3,6 +3,7 @@ import { profile } from '../content';
 import { iconUrl, signUrl } from '../pc/icons';
 import { CELL, GAP, getLook, ICON, onLook, ON_DESKTOP, picture, PINNED, SEARCH, TASKBAR, TRAY, wallpaperOf, WALLPAPERS } from '../pc/look';
 import { focusDistance } from './pcView';
+import { locale, onLang } from '../i18n';
 
 // Main screen: Ricardo's desktop at rest, a copy of HoloDesktop's (same wallpaper, icons, fonts and taskbar, at the
 // same CSS pixel positions), laid along the curved glass at the size it has from where the camera stops to use the
@@ -87,8 +88,8 @@ const drawDesktop = (g, W, H, { theme, wallpaper }, have) => {
   g.fillStyle = c.text;
   g.font = `400 12px ${FONT}`;
   g.textAlign = 'right';
-  fillLine(g, at.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', ...zone }), W - TRAY.pad - 10, middle - 16, 16);
-  fillLine(g, at.toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }), W - TRAY.pad - 10, middle, 16);
+  fillLine(g, at.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', ...zone }), W - TRAY.pad - 10, middle - 16, 16);
+  fillLine(g, at.toLocaleDateString(locale(), { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }), W - TRAY.pad - 10, middle, 16);
 };
 
 // The ultrawide's screen texture. paint({ width, height, f, scale }) draws it for a window of that
@@ -128,5 +129,6 @@ export const makeDesktopScreen = (screenW, screenH, curve) => {
   };
   fetchAll();
   onLook(fetchAll);
+  onLang(() => last && paint(last));
   return { texture, paint };
 };

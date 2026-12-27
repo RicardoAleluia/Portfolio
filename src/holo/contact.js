@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { profile } from '../content';
 import { canvasTexture, glowParams } from './kit';
 import { buildRows } from './rows';
+import { locale } from '../i18n';
 
 // The black glass panel by the door. From across the room, what it is for; once the visitor leans in to it,
 // the contacts themselves, each a row to click. Metres; origin at the panel's middle, facing +z.
@@ -101,7 +102,7 @@ export function buildContact(kit, root) {
         say(copied > 0 ? 'Copiado' : row.value, 88, middle + 13, 40, copied > 0 ? '#8df0b4' : WARM, 600);
       }
     });
-    const time = new Intl.DateTimeFormat('pt-PT', { timeZone: profile.timeZone, hour: '2-digit', minute: '2-digit' }).format(now);
+    const time = new Intl.DateTimeFormat(locale(), { timeZone: profile.timeZone, hour: '2-digit', minute: '2-digit' }).format(now);
     say(`Agora são ${time} em ${profile.location}`, 88, 1380, 36, SOFT);
   };
   const inside = tex(canvasTexture(W, H, g => paint(g)));

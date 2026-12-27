@@ -1,4 +1,4 @@
-import { feel, feelPart, hullOf, sideOf, touching } from './hull';
+import { feel, feelBits, feelPart, hollow, hullOf, sideOf, touching } from './hull';
 import { openings } from './seal';
 import * as THREE from 'three';
 
@@ -27,6 +27,8 @@ export const layout = attribute => (attribute.isInterleavedBufferAttribute ? { a
 const MANY = 900;
 // (Parts no further apart than this hold together, m.)
 const JOINED = 0.007;
+// (A part with more corners than this may be hollow: what stands for it when it falls is told in bits.)
+const BITTY = 240;
 
 const inPolygon = (x, y, loop) => {
   let inside = false;
@@ -141,10 +143,10 @@ export function slice(sources, plane, core, all = false) {
     return node;
   };
   const m3 = new THREE.Matrix3();
-  sources.forEach(({ mesh, ranges, matrix, side: told, met, rest, torn }) => {
+  sources.forEach(({ mesh, ranges, matrix, side: told, met, rest, torn, which }) => {
     const { geometry, material } = mesh;
     if (mesh.isInstancedMesh) {
-      instanced.push({ mesh, matrix, whole: told });
+      instanced.push({ mesh, matrix, whole: told, which });
       return;
     }
     const names = ['position', 'normal', ...Object.keys(geometry.attributes).filter(k => ['uv', 'uv1', 'color', 'cut', 'across'].includes(k))].filter(k => geometry.attributes[k]);
@@ -264,6 +266,7 @@ export function slice(sources, plane, core, all = false) {
       if (own && (count > MANY || met)) {
         const hull = hullOf(feelPart(geometry, lie, from, count), e);
         if (!hull) return;
+        if (count > BITTY && hull.size > 0.2 && hollow(lie.array, lie, from, count, index, feelPart(geometry, lie, from, count))) hull.bits = () => feelBits(lie.array, lie, from, count, index, hull, e).map(felt => hullOf(felt, e));
         if (met && !met(hull)) (whole = rest), (beyond = Boolean(plane) && sideOf(hull, plane) === 1 - rest);
         const side = whole ?? (plane ? sideOf(hull, plane) : 0);
         // (torn: what it comes from is emptied afterwards, so nothing of it can be shared.)
@@ -333,7 +336,10 @@ export function slice(sources, plane, core, all = false) {
       const pair = heaps.map((h, side) => {
         const [first, many] = [begun[side] / stride, h ? (h.heap.n - begun[side]) / stride : 0];
         if (!many) return null;
-        const node = nodeOf(side, own ? hullOf(feel(h.heap.a, { stride, offset: 0 }, first, many)) : null);
+        const felt0 = own ? feel(h.heap.a, { stride, offset: 0 }, first, many) : null;
+        const hull = hullOf(felt0);
+        if (hull && many > BITTY && hull.size > 0.2 && hollow(h.heap.a, { stride, offset: 0 }, first, many, null, felt0)) hull.bits = () => feelBits(h.heap.a, { stride, offset: 0 }, first, many, null, hull).map(felt => hullOf(felt));
+        const node = nodeOf(side, hull);
         node.runs.push([id, first, many]);
         node.beyond = beyond;
         return node;
@@ -451,20 +457,35 @@ export function slice(sources, plane, core, all = false) {
       }
     return set;
   };
+  const dot = { points: new Float32Array(3), low: [0, 0, 0], high: [0, 0, 0] };
+  let lately = null;
+  const under = (side, p) => {
+    p.toArray(dot.points);
+    p.toArray(dot.low);
+    p.toArray(dot.high);
+    if (lately?.side === side && touching(lately.hull, dot, 0.009)) return lately.set;
+    for (const set of sets[side])
+      for (const { hull } of set) if (hull && touching(hull, dot, 0.009)) return (lately = { side, hull, set }).set;
+    return null;
+  };
   nodes.forEach((list, side) =>
     list.forEach(node => {
       if (node.hull || !sets[side][0]?.[0]?.hull) return;
       const [id, first, many] = node.runs[0];
       const { heap } = sides[side].get(id);
-      const i = (first + (many >> 1)) * heap.stride;
-      nearest(side, spot.set(heap.a[i], heap.a[i + 1], heap.a[i + 2]))?.push(node);
+      const marked = sides[side].get(id).mesh?.userData.mark;
+      const i = (first + (marked ? 0 : many >> 1)) * heap.stride;
+      spot.set(heap.a[i], heap.a[i + 1], heap.a[i + 2]);
+      // (A bit of a mark stays with what it is on; if that is gone, so is it.)
+      (marked ? under(side, spot) : nearest(side, spot))?.push(node);
     })
   );
   // The small things there are many of go whole to one side or the other.
   const [m, at, held] = [new THREE.Matrix4(), new THREE.Vector3(), new THREE.Color()];
   const small = new Map(); // set → Map(mesh → [[matrix, colour], …])
-  instanced.forEach(({ mesh, matrix, whole }) => {
+  instanced.forEach(({ mesh, matrix, whole, which }) => {
     for (let i = 0; i < mesh.count; i++) {
+      if (which && !which.has(i)) continue;
       mesh.getMatrixAt(i, m);
       if (Math.abs(m.elements[0]) + Math.abs(m.elements[1]) + Math.abs(m.elements[2]) < 1e-7) continue;
       m.premultiply(matrix);
@@ -579,7 +600,12 @@ export function slice(sources, plane, core, all = false) {
       });
       const hulls = set.filter(node => node.hull).map(({ hull }) => {
         const { points } = hull;
-        for (let i = 0; i < points.length; i += 3) (points[i] -= middle.x), (points[i + 1] -= middle.y), (points[i + 2] -= middle.z);
+        const off = list => {
+          for (let i = 0; i < list.length; i += 3) (list[i] -= middle.x), (list[i + 1] -= middle.y), (list[i + 2] -= middle.z);
+        };
+        off(points);
+        const { bits } = hull;
+        if (bits) hull.bits = () => bits().filter(Boolean).map(bit => (off(bit.points), bit));
         return hull;
       });
       return { group, box, hulls, rims: set.flatMap(node => node.rims) };

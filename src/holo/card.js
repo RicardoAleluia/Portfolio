@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { canvasTexture, glowParams } from './kit';
 import { buildRows } from './rows';
+import { t } from '../i18n';
 
 // A card of light that says what a thing in the room stands for. Clicked, the thing turns edge on and comes round as
 // the card, which the visitor leans in to: a few words, what goes with it, links to click. Metres; the origin is the
@@ -45,7 +46,7 @@ export function buildCard(kit, parent, card, { look = 'cyan', size = [0.62, 0.84
     const tell = (text, y, size, colour, weight, step) => {
       g.font = `${weight} ${size}px ${SANS}`;
       let row = '';
-      text.split(' ').forEach(word => {
+      t(text).split(' ').forEach(word => {
         if (row && g.measureText(`${row} ${word}`).width > W - EDGE * 2) (say(row, EDGE, y, size, colour, weight), (y += step), (row = word));
         else row = row ? `${row} ${word}` : word;
       });
