@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildRealHand } from './hand';
+import { byTier, TOUCH } from '../lib/tier';
 
 // The TV remote in the visitor's right hand (first person, in front of the camera): picked up from
 // the sofa's arm, pointed at the TV, a button pressed (a little jab, the IR LED blinks), put back.
@@ -14,7 +15,8 @@ const pose = (position, along, right) => {
   return { position: new THREE.Vector3(...position), quaternion: new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)) };
 };
 // Low on the right, pointing ahead and a little up, buttons up towards the eye.
-const HOLD = pose([0.07, -0.062, -0.19], [-0.12, 0.42, -0.9], [1, 0, 0.1]);
+// (On a phone a little higher: the buttons on the glass are along the bottom.)
+const HOLD = pose([0.07, TOUCH ? -0.03 : -0.062, -0.19], [-0.12, 0.42, -0.9], [1, 0, 0.1]);
 const BELOW = pose([0.09, -0.26, -0.17], [-0.1, 0.8, -0.6], [1, 0, 0.1]);
 
 // How the hand lies round it (as in photographs of people using one): the remote slantwise across the
@@ -92,7 +94,8 @@ const remoteBody = () => {
 };
 const remoteFace = () => {
   const c = document.createElement('canvas');
-  [c.width, c.height] = [640, Math.round((640 * LONG) / WIDE)];
+  c.width = byTier(640, 640, 320);
+  c.height = Math.round((c.width * LONG) / WIDE);
   const g = c.getContext('2d');
   g.fillStyle = '#2b2d32';
   g.fillRect(0, 0, c.width, c.height);

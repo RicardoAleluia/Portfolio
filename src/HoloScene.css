@@ -19,6 +19,12 @@
   transition: filter 1s ease 2.4s;
 }
 
+/* (No glow left is still a glow to work out, over the whole window, at every frame: the weaker machines end without.) */
+html:not([data-tier='high']) .holo-scene.is-real canvas,
+html[data-tier='low'] .holo-scene canvas {
+  filter: none;
+}
+
 /* Start screen: ENTRAR is written in light by the scene (holo/title.js); this is the real button, laid
    over it every frame by HoloScene. Until it is pressed the tunnel does not scroll. */
 .enter-btn {

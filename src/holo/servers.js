@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { stack } from '../content';
 import { buildRows } from './rows';
-import { axle, bakeGroup, block, canvasTexture, disc, plate, screwSet, tube, turned } from './kit';
+import { axle, bakeGroup, block, canvasTexture, disc, plate, screwSet, shrunk, tube, turned } from './kit';
 import { t } from '../i18n';
+import { byTier } from '../lib/tier';
 
 // The server rack, in metres: a 19-inch cabinet, 40 units high, behind a glass door. From the top: patch
 // panel, switch and their cables; servers with their drives, each named after what Ricardo runs on it;
@@ -224,7 +225,9 @@ export function buildServers(kit) {
   lid.position.set(0, -0.004, Z - 0.3);
   drawer.add(lid);
   const screen = document.createElement('canvas');
-  [screen.width, screen.height] = [1680, 1120];
+  const fine = byTier(1, 1, 0.5);
+  [screen.width, screen.height] = [1680 * fine, 1120 * fine];
+  if (fine < 1) shrunk(screen.getContext('2d'), fine);
   const picture = tex(new THREE.CanvasTexture(screen));
   picture.colorSpace = THREE.SRGBColorSpace;
   picture.anisotropy = 8;
@@ -374,7 +377,7 @@ export function buildServers(kit) {
   const ROADS = [['visitante', 'portfolio'], ['visitante', 'lusora-prod'], ['portfolio', 'rest-api'], ['lusora-prod', 'rest-api'], ['rest-api', 'postgresql'], ['rest-api', 'mongodb'], ['postgresql', 'backup-01'], ['mongodb', 'backup-01']];
   // (The two that carry the others.)
   const UNDER = { 'docker': ['portfolio', 'lusora-prod', 'rest-api'], 'linux-build': ['portfolio', 'lusora-prod', 'rest-api'] };
-  const [CW, CH] = [screen.width, screen.height];
+  const [CW, CH] = [1680, 1120];
   const back = { id: 'voltar', back: true, left: CW - 332, top: CH - 118, high: 78, wide: 268 / CW };
   const RACKED = { x: 56, y: 64, w: 560, unit: 64, gap: 6 };
   let [chosen, written] = [0, 0];

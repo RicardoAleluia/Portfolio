@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { profile } from '../content';
 import { lang, locale, t } from '../i18n';
+import { byTier } from '../lib/tier';
+import { shrunk } from './kit';
 
 // The page on the guide robot's tablet: how it is doing, a sign for the place, what it says, and the line of its round
 // with a mark where it is. Few words, large: it is read from a couple of metres away.
@@ -88,8 +90,10 @@ const SIGNS = {
 /** Returns { texture, show({ state, colour, sign, kicker, title, text, stops, at }) }; at: how far along the round (0…stops). */
 export function buildRoverPage() {
   const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = [PAGE_W, PAGE_H];
+  const fine = byTier(1, 1, 0.6);
+  [canvas.width, canvas.height] = [PAGE_W * fine, PAGE_H * fine];
   const g = canvas.getContext('2d');
+  if (fine < 1) shrunk(g, fine);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;

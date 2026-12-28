@@ -1,0 +1,319 @@
+/* The fingers' own layer: over the room, under whatever opens on top of it. Nothing scrolls, zooms or gets selected
+   under a finger that is walking or looking around. */
+.touch-field {
+  position: fixed;
+  inset: 0;
+  z-index: 19; /* (what there is to press in the page's corners stays over it) */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* At rest it waits where the left thumb is; pressed, it goes under it. */
+.touch-stick {
+  position: fixed;
+  left: calc(84px + env(safe-area-inset-left));
+  top: calc(100% - 92px - env(safe-area-inset-bottom));
+  z-index: 25;
+  width: 104px;
+  height: 104px;
+  margin: -52px 0 0 -52px;
+  border: 1.5px solid rgba(255, 255, 255, 0.4);
+  border-radius: 50%;
+  background: rgba(10, 14, 19, 0.28);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.touch-stick.is-held {
+  opacity: 1;
+}
+
+.touch-stick span {
+  position: absolute;
+  inset: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.touch-keys {
+  position: fixed;
+  right: calc(12px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  left: calc(152px + env(safe-area-inset-left));
+  z-index: 31; /* (over the telescope's black rim) */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+/* (No stick to leave room for.) */
+.touch-keys.is-whole {
+  left: calc(12px + env(safe-area-inset-left));
+  justify-content: center;
+}
+
+.touch-key {
+  display: grid;
+  place-items: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 16px;
+  color: #ffffff;
+  font: 600 15px/1.2 system-ui, sans-serif;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 12px;
+  background: rgba(10, 14, 19, 0.82);
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-key:active {
+  background: rgba(60, 96, 130, 0.95);
+}
+
+/* What is straight ahead, by its name: pressed, it is used. (On a line of its own over the other buttons.) */
+.touch-aim {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: flex-end;
+}
+
+.touch-aim .touch-key {
+  padding: 7px 16px;
+  border-color: rgba(125, 211, 252, 0.6);
+}
+
+.touch-aim small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.touch-key svg {
+  width: 24px;
+  height: 24px;
+  margin: 0 -6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.touch-hint {
+  max-width: 340px;
+  margin: 0;
+  padding: 10px 14px;
+  color: rgba(255, 255, 255, 0.92);
+  font: 400 14px/1.45 system-ui, sans-serif;
+  border-radius: 10px;
+  background: rgba(10, 14, 19, 0.78);
+}
+
+/* --- What the rest of the page changes for the fingers (tier.js marks the page) --- */
+
+/* (Keys nobody has there, and a dot that nothing moves.) */
+[data-touch] :is(.crosshair-hint, .eyepiece-lenses, .eyepiece-help, .hud-sound kbd, .crosshair.is-close-up .crosshair-dot) {
+  display: none;
+}
+
+[data-touch] .hud-id {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  padding-bottom: 0;
+}
+
+[data-touch] .hud .hud-sound {
+  min-height: 44px;
+  padding-right: 16px;
+}
+
+/* From one of the desk's screens to the next: along the foot of the page, each with its name. */
+[data-touch] .screen-nav-off {
+  touch-action: none;
+}
+
+[data-touch] .screen-nav button {
+  min-height: 44px;
+  font-size: 12px;
+  touch-action: manipulation;
+}
+
+[data-touch] .screen-nav-back,
+[data-touch] .screen-nav-arrow {
+  bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+[data-touch] .screen-nav .screen-nav-arrow {
+  top: auto;
+  display: flex;
+  gap: 4px;
+  width: auto;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  translate: 0 0;
+}
+
+[data-touch] .screen-nav .is-left {
+  left: calc(8px + env(safe-area-inset-left));
+}
+
+[data-touch] .screen-nav .is-right {
+  right: calc(8px + env(safe-area-inset-right));
+  left: auto;
+  flex-direction: row-reverse;
+}
+
+[data-touch] .screen-nav-arrow svg {
+  width: 16px;
+  height: 16px;
+}
+
+[data-touch] .screen-nav .screen-nav-arrow span {
+  position: static;
+  padding: 0;
+  background: none;
+  opacity: 1;
+}
+
+[data-touch] .screen-nav .touch-hint {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  translate: -50% 0;
+}
+
+/* The computer, over the room: all the window but for that row. */
+[data-touch] .desk-backdrop {
+  place-items: start center;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  backdrop-filter: none;
+  touch-action: pan-x pan-y;
+}
+
+[data-touch] .desk-screen {
+  height: calc(100vh - 76px);
+  height: calc(100dvh - 76px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+[data-touch] .desk-stand {
+  display: none;
+}
+
+/* (Shorter than what is in it with the phone on its side.) */
+[data-touch] .pc-start {
+  overflow-y: auto;
+}
+
+/* The open programs go along under a finger when there are too many for the screen. (While they fit, in the middle.) */
+[data-touch] .pc-tasks {
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+[data-touch] .pc-tasks > :first-child {
+  margin-left: auto;
+}
+
+[data-touch] .pc-tasks > :last-child {
+  margin-right: auto;
+}
+
+/* (The Start menu has the same search in it: the room is for the programs.) */
+[data-touch] :is(.pc-tip, .pc-search) {
+  display: none;
+}
+
+/* Its windows, on a phone held upright. */
+@media (max-width: 640px) {
+  [data-touch] .pc-clock {
+    display: none;
+  }
+
+  /* (Names whole: the kind of file is told by its icon.) */
+  [data-touch] :is(.ex-head, .ex-row) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+
+  [data-touch] .ex-head span:nth-child(2):not(:last-child),
+  [data-touch] .ex-row span:nth-child(2) {
+    display: none;
+  }
+
+  [data-touch] .cv {
+    padding: 8px;
+  }
+
+  [data-touch] .cv article {
+    padding: 22px 18px;
+  }
+
+  [data-touch] .cv header {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  [data-touch] .cv address {
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  [data-touch] .cv-areas {
+    grid-template-columns: 1fr;
+  }
+
+  /* (The list of files is hidden: the code has all the width.) */
+  [data-touch] .cd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-touch] .sg {
+    flex-direction: column;
+  }
+
+  [data-touch] .sg nav {
+    display: flex;
+    flex-wrap: wrap;
+    width: auto;
+  }
+}
+
+/* (Safari would zoom in to anything written smaller, and there is no zooming out again.) */
+[data-touch] :is(input, textarea),
+[data-touch] .desk-screen .field {
+  font-size: 16px;
+}
+
+/* (On its side the buttons are where the name of what the telescope shows would be.) */
+@media (orientation: landscape) {
+  [data-touch] .eyepiece-name {
+    top: calc(50% - 40vmin);
+    bottom: auto;
+  }
+}
+
+/* (The smallest phones.) */
+@media (max-width: 350px) {
+  [data-touch] .screen-nav button {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+
+  [data-touch] .screen-nav-arrow svg {
+    display: none;
+  }
+}

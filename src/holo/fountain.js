@@ -376,7 +376,7 @@ const mask = size => {
 /**
  * centre: [x, z]; planters: [[x, z], …], where the stone tubs by its wall stand. tools: the city's.
  */
-export function buildFountain({ centre, planters, rand, lowPower, tools: { show, material, instanced } }) {
+export function buildFountain({ centre, planters, rand, lowPower, tools: { show, material, instanced, ahead } }) {
   const foot = new THREE.Vector3(centre[0], G + 0.05, centre[1]);
   const between = (a, b) => a + (b - a) * rand();
   const stone = [];
@@ -507,6 +507,7 @@ export function buildFountain({ centre, planters, rand, lowPower, tools: { show,
     const it = show(new THREE.Mesh(g, m), order);
     g.boundingSphere = around;
     it.frustumCulled = true;
+    ahead?.add(it, [foot.x, G, G + 9, foot.z, 8]);
     return it;
   };
   const whole = mergeGeometries(stone);

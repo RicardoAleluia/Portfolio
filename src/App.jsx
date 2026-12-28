@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GridScan from './GridScan';
 import Stage3D from './Stage3D';
 import Hud from './Hud';
@@ -18,9 +18,11 @@ import { runCommand } from './commands';
 import * as audio from './lib/audio';
 import { loadSounds, play, startSounds } from './holo/sounds';
 import { lisbonHour } from './lib/time';
-import { releaseMouse, takeMouse } from './lib/mouse';
+import { mouseHeld, releaseMouse, takeMouse } from './lib/mouse';
+import { CARD, FALLEN, isHigh, openAgain, opening, TIER, TOUCH } from './lib/tier';
 import { useLang } from './i18n';
 import Languages from './Languages';
+import Touch from './Touch';
 
 // The letters first: the room's signs and screens are painted with them as it is built. (Four seconds at most.)
 const FONTS = ["500 20px 'Space Grotesk'", "600 20px 'Space Grotesk'", "400 20px 'JetBrains Mono'", "500 20px 'JetBrains Mono'", "600 20px 'JetBrains Mono'"];
@@ -53,23 +55,30 @@ const useMedia = query => {
   return matches;
 };
 
-const supportsWebGL2 = () => {
-  try {
-    return Boolean(document.createElement('canvas').getContext('webgl2'));
-  } catch {
-    return false;
+// Should the room fail to open (or fall over later on), never an empty page: it is opened again, on the weaker machines
+// with less in it if it was too much for them, and when there is no more to try the same content is there as a plain page.
+class Safe extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
-};
+  componentDidCatch(error) {
+    console.error(error);
+    openAgain(Boolean(error?.heavy) || /webgl|allocation|out of memory/i.test(error?.message ?? ''));
+  }
+  render() {
+    return this.state.failed ? <TextMode again /> : this.props.children;
+  }
+}
 
 export default function App() {
   // (No 3D on this machine: the same content, as a plain page.)
-  const [flat] = useState(() => !supportsWebGL2());
-  return flat ? <TextMode /> : <Experience />;
+  return TIER === 'none' ? <TextMode again={CARD !== null || FALLEN} /> : <Safe><Experience /></Safe>;
 }
 
 function Experience() {
   const reduce = useMedia('(prefers-reduced-motion: reduce)');
-  const touch = useMedia('(pointer: coarse)');
+  const touch = TOUCH;
   const night = useMemo(() => lisbonHour() < 6, []);
 
   const viewRef = useRef(null);
@@ -104,6 +113,8 @@ function Experience() {
     setScreen(null);
     // Coming from the room's PC: lean back from the screen to where the visitor was.
     controlRef.current?.unfocus?.();
+    // (The fingers have the room again at once.)
+    if (TOUCH) takeMouse();
   }, []);
   const [stackOn, setStackOn] = useState(false);
   const [alert, setAlert] = useState(false);
@@ -122,9 +133,25 @@ function Experience() {
       .catch(() => null)
       .finally(() => complete('data'));
     // Never get stuck on the boot screen.
-    const id = window.setTimeout(() => Object.keys(BOOT_TASKS).forEach(complete), 60000);
-    return () => window.clearTimeout(id);
+    // (A slower machine is given the time it takes: let in before all of it is ready, it would stand still at every step.
+    // Only the time it is in front of the visitor counts: put aside, a page hardly gets anything done.)
+    const open = () => Object.keys(BOOT_TASKS).forEach(complete);
+    let waited = 0;
+    const id = isHigh ? window.setTimeout(open, 60000) : window.setInterval(() => !document.hidden && (waited += 1) === 150 && open(), 1000);
+    opening.begin();
+    return () => {
+      window.clearTimeout(id); // (an interval too)
+      opening.end();
+    };
   }, [complete]);
+  useEffect(() => {
+    if (tasks.scene) opening.done();
+  }, [tasks.scene]);
+  // The card has given up on the room (too much for it, or taken away while the page was in the background): what is
+  // left of it can't be mended, so it is opened again, with less in it if it was too much.
+  const [lost, setLost] = useState(false);
+  const onLost = useCallback(() => openAgain(true) || setLost(true), []);
+  if (lost) throw new Error('App: the card is gone');
 
   const onLoad = useCallback((part, doing) => {
     if (doing) setLoadingWhat(doing);
@@ -164,7 +191,7 @@ function Experience() {
     if (!entered) return;
     const url = new URL(window.location.href);
     url.hash = section > 0 ? layout[section].id : '';
-    window.history.replaceState(null, '', url.hash ? url : url.pathname + url.search);
+    window.history.replaceState(window.history.state, '', url.hash ? url : url.pathname + url.search);
   }, [section, entered]);
 
   const goToSection = useCallback(
@@ -178,7 +205,8 @@ function Experience() {
   // --- Global classes -------------------------------------------------------------------------
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('is-locked', !entered || !started);
+    // (Under a finger the page would scroll away with the room.)
+    root.classList.toggle('is-locked', !entered || !started || TOUCH);
     root.classList.toggle('is-alert', alert);
     root.classList.toggle('is-night', night);
   }, [entered, started, alert, night]);
@@ -203,9 +231,12 @@ function Experience() {
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onDown);
+    // (A finger only counts as a click, and may only start the sound, once it is lifted.)
+    if (TOUCH) ['pointerup', 'click'].forEach(type => window.addEventListener(type, startSounds));
     return () => {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onDown);
+      ['pointerup', 'click'].forEach(type => window.removeEventListener(type, startSounds));
     };
   }, []);
 
@@ -260,7 +291,7 @@ function Experience() {
   const [locked, setLocked] = useState(false);
   const [aimed, setAimed] = useState(null);
   useEffect(() => {
-    const onChange = () => setLocked(Boolean(document.pointerLockElement));
+    const onChange = () => setLocked(mouseHeld());
     document.addEventListener('pointerlockchange', onChange);
     return () => document.removeEventListener('pointerlockchange', onChange);
   }, []);
@@ -488,6 +519,40 @@ function Experience() {
     [say, goToSection, beginCountdown, openSpace]
   );
 
+  // On a phone "back" closes what is open, as it does everywhere else there; it only leaves when nothing is.
+  // (A sheet of the boards is one step further in than the board it is on.)
+  const depth = (desktop || screen || openItem ? 1 : 0) + (closeUp === 'foto' ? 2 : closeUp || scope ? 1 : 0);
+  const closeRef = useRef(null);
+  closeRef.current = () => {
+    if (openItem) closeModal();
+    else if (screen || desktop) leaveScreens();
+    else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  };
+  // (How many steps there are in the browser's history to go back from: some may be there from before a reload. They are
+  // only ever put there when something is opened by a finger, as the browser skips the ones that a page adds by itself.)
+  const ahead = useRef(TOUCH ? Number(window.history.state?.over) || 0 : 0);
+  useEffect(() => {
+    if (!TOUCH) return undefined;
+    while (ahead.current < depth) window.history.pushState({ ...window.history.state, over: (ahead.current += 1) }, '');
+    const onBack = () => {
+      const at = Number(window.history.state?.over) || 0;
+      const gone = at < ahead.current; // (not so when it was the page that took the step back, just below)
+      ahead.current = at;
+      if (gone && depth > at) closeRef.current();
+    };
+    window.addEventListener('popstate', onBack);
+    // (Closed by its own button the step is taken back too: a moment later, as one thing often opens when another closes.)
+    const id = ahead.current > depth ? window.setTimeout(() => {
+      const steps = depth - ahead.current;
+      ahead.current = depth;
+      if (steps < 0) window.history.go(steps);
+    }, 300) : 0;
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener('popstate', onBack);
+    };
+  }, [depth]);
+
   const onCommand = useCallback(command => runCommand(command, api), [api]);
   // (Back in the room the mouse turns the view again at once, with no click needed.)
   const closeModal = useCallback(() => {
@@ -514,7 +579,8 @@ function Experience() {
           clickEffect="ping"
           autoScan={false}
           glow={night ? 0.45 : 0.6}
-          enableGyro={touch}
+          // (An iPhone would ask for leave to feel itself move, just as one goes in.)
+          enableGyro={touch && typeof window.DeviceOrientationEvent?.requestPermission !== 'function'}
           dpr={touch ? 1.5 : undefined}
           introStart={booted}
           walkable={started}
@@ -562,7 +628,7 @@ function Experience() {
             onCardGone={onCardGone}
             onGameEvent={onGameEvent}
             reduce={reduce}
-            lowPower={touch}
+            onLost={onLost}
             onReady={onRobotReady}
             onLoad={onLoad}
             vanish={started}
@@ -610,7 +676,8 @@ function Experience() {
       )}
       {matrix && <Matrix reduce={reduce} onDone={() => setMatrix(false)} />}
       {openItem && <ProjectModal item={openItem} onClose={closeModal} />}
-      {desktop && <HoloDesktop onClose={closeDesktop} screen={started} />}
+      {/* (On a phone the monitor would be a stamp: there the computer opens over the room.) */}
+      {desktop && <HoloDesktop onClose={closeDesktop} screen={started && !touch} />}
       {phase === 'countdown' && count > 0 && (
         <div key={count} className="bug-countdown" aria-live="assertive">
           {count}
@@ -645,13 +712,13 @@ function Experience() {
       )}
       {/* (HoloScene keeps them under that button.) */}
       {entered && robotReady && !formed && <Languages ref={languagesRef} gone={started} />}
-      {screen && <ScreenNav at={screen} onGo={showScreen} onBack={leaveScreens} touch={(...how) => setupRef.current?.touch?.(screen, ...how)} />}
+      {screen && <ScreenNav at={screen} onGo={showScreen} onBack={leaveScreens} touch={(...how) => setupRef.current?.touch?.(screen, ...how)} slide={(...how) => controlRef.current?.slide?.(...how)} />}
       {scope && <Eyepiece view={scope} planRef={planRef} />}
       {started && !screen && !scope && (
-        <div className={`crosshair${locked ? ' is-locked' : ''}${aimed ? ' is-aimed' : ''}${closeUp ? ' is-close-up' : ''}`} aria-hidden="true">
+        <div className={`crosshair${touch ? ' is-touch' : ''}${locked ? ' is-locked' : ''}${aimed ? ' is-aimed' : ''}${closeUp ? ' is-close-up' : ''}`} aria-hidden="true">
           <span className="crosshair-dot" />
           {/* (Under the robot's tablet, not over what it says.) */}
-          {locked && aimed && (
+          {!touch && locked && aimed && (
             <span className={`crosshair-label${/robô/.test(aimed) ? ' is-low' : ''}`}>
               {aimed.split('\n').map((line, i) => (i ? <small key={i}>{line}</small> : line))}
             </span>
@@ -717,6 +784,9 @@ function Experience() {
             </span>
           )}
         </div>
+      )}
+      {touch && started && formed && (
+        <Touch on={locked && !desktop && !openItem && !screen} controlRef={controlRef} setupRef={setupRef} aimed={aimed} closeUp={closeUp} scope={Boolean(scope)} sword={sword} harmed={harmed} remote={remote} seated={Boolean(seated)} />
       )}
       {!touch && !reduce && !locked && <Cursor />}
 

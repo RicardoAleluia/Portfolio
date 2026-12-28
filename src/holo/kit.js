@@ -3,17 +3,29 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patch } from './scan';
 import { onLang, speaks } from '../i18n';
+import { byTier, isHigh, isLow } from '../lib/tier';
 
 // The workshop's kit: machined shapes, real materials and socket-head screws, all in metres. The arms,
 // the bench, the suits, the reactor and the hologram table are put together from it.
 
 export const seeded = seed => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
+// (On a phone no painted picture has more than so many points: it is laid out as ever, on a smaller sheet.)
+const POINTS = byTier(Infinity, Infinity, 768 * 768);
+export const shrunk = (g, k) => {
+  const { setTransform, reset } = g;
+  g.setTransform = (a, b, c, d, e, f) => setTransform.call(g, a * k, b * k, c * k, d * k, e * k, f * k);
+  g.reset = () => (reset?.call(g), g.setTransform(1, 0, 0, 1, 0, 0));
+  g.setTransform(1, 0, 0, 1, 0, 0);
+};
+
 export const canvasTexture = (width, height, paint, colour = true) => {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  const k = Math.min(1, Math.sqrt(POINTS / (width * height)));
+  canvas.width = k < 1 ? Math.round(width * k) : width;
+  canvas.height = k < 1 ? Math.round(height * k) : height;
   const g = canvas.getContext('2d');
+  if (k < 1) shrunk(g, k);
   const texture = new THREE.CanvasTexture(canvas);
   // (What has words on it is painted again in the other language.)
   if (speaks(() => paint(g, width, height)))
@@ -71,21 +83,32 @@ const once = (name, make) => (...asked) => {
 /** All is built: the shapes kept for copying can go. */
 export const forgetShapes = () => known.clear();
 
+// How finely round things are made: on a good card just as they were drawn; on the others no finer than can be told
+// from close by. `slip`: how far a facet may stray from the true curve (metres). (Never under a dozen: `crease` would
+// take their joints for edges.)
+const slip = byTier(0, 0.00012, 0.0004);
+const around = (r, segments) => (isHigh ? segments : Math.min(segments, Math.max(12, Math.ceil(Math.PI / Math.acos(1 - Math.min(1, slip / Math.max(r, 1e-6)))))));
+// (The steps of an edge that is broken by `r`: the smallest take one, and on a phone none.)
+const steps = (r, s) => (isHigh || r >= byTier(0, 0.006, 0.014) ? s : isLow && r < 0.0016 ? 0 : Math.min(s, 1));
+
 // --- Shapes ---------------------------------------------------------------------------------------------
 const crease = (geometry, angle = 0.55) => toCreasedNormals(geometry, angle);
 // Turned on a lathe: profile [[radius, y], …] from the bottom up, edges kept crisp.
-const lathed = (profile, segments = 48) => metric(crease(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(Math.max(r, 1e-5), y)), segments)));
+const lathed = (profile, segments = 48) => metric(crease(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(Math.max(r, 1e-5), y)), around(Math.max(...profile.map(([r]) => r)), segments))));
 export const turned = once('lathe', lathed);
 // A cylinder standing on y = 0 with chamfered edges.
 export const disc = (r, h, c = 0.0015, segments = 48) => turned([[0, 0], [r - c, 0], [r, c], [r, h - c], [r - c, h], [0, h]], segments);
 // The same, lying along x and centred.
 export const axle = (r, length, c = 0.0015, segments = 40) => disc(r, length, c, segments).translate(0, -length / 2, 0).rotateZ(-Math.PI / 2);
 export const ringOf = (R, r, h, c = 0.001, segments = 48) => turned([[r, 0], [R - c, 0], [R, c], [R, h - c], [R - c, h], [r, h], [r, 0]], segments);
-const boxed = (w, h, d, r = 0.004, s = 2) => metric(new RoundedBoxGeometry(w, h, d, s, Math.min(r, w / 2.01, h / 2.01, d / 2.01)));
+const boxed = (w, h, d, r = 0.004, s = 2) => {
+  const n = steps(r, s);
+  return metric(n ? new RoundedBoxGeometry(w, h, d, n, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d));
+};
 export const block = once('box', boxed);
 // A plate cut from a drawing (THREE.Shape), `thick` deep and centred, edges broken.
 export const plate = (shape, thick, bevel = 0.001, curveSegments = 24) => {
-  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, thick - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 2, curveSegments });
+  const g = new THREE.ExtrudeGeometry(shape, { depth: Math.max(1e-4, thick - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: steps(bevel, 2) || 1, curveSegments: isHigh ? curveSegments : Math.ceil(curveSegments * byTier(1, 0.6, 0.4)) });
   return metric(g.translate(0, 0, -Math.max(1e-4, thick - bevel * 2) / 2));
 };
 // A plate drawn as (z, y), standing in the arm's plane.
@@ -247,7 +270,7 @@ export const stitches = (points, pitch = 0.007, r = 0.0007) => {
   }
   return mergeGeometries(list);
 };
-export const tube = (points, r, segments = 24, radial = 10) => metric(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), segments, r, radial, false));
+export const tube = (points, r, segments = 24, radial = 10) => metric(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), segments, r, isHigh ? radial : Math.min(radial, r < 0.004 ? 6 : 8), false));
 // A curved armour plate: a piece `sweep` wide (radians, centred on angle `at`) of a ring, from y0 to y1.
 export const armour = (R, r, y0, y1, at, sweep, bevel = 0.0009) => {
   const s = new THREE.Shape();
@@ -267,7 +290,7 @@ export const screwHead = () => {
   const hex = new THREE.Path();
   for (let k = 0; k <= 6; k++) hex[k ? 'lineTo' : 'moveTo'](Math.cos((k * Math.PI) / 3) * HEX, -Math.sin((k * Math.PI) / 3) * HEX);
   ring.holes.push(hex);
-  const wall = new THREE.ExtrudeGeometry(ring, { depth: 0.95, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelOffset: -0.1, bevelSegments: 1, curveSegments: 14 }).rotateX(-Math.PI / 2);
+  const wall = new THREE.ExtrudeGeometry(ring, { depth: 0.95, bevelEnabled: true, bevelSize: 0.1, bevelThickness: 0.1, bevelOffset: -0.1, bevelSegments: 1, curveSegments: byTier(14, 9, 6) }).rotateX(-Math.PI / 2);
   const floor = new THREE.CircleGeometry(HEX * 1.15, 6).rotateX(-Math.PI / 2).translate(0, 0.4, 0).toNonIndexed();
   const tint = (g, v) => g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(v), 3));
   tint(wall, 1);

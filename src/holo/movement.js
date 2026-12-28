@@ -3,6 +3,7 @@ import { profile } from '../content';
 import { axle, bakeGroup, block, canvasTexture, disc, plate, ringOf, tube, turned } from './kit';
 import { movementLight } from './movement-light';
 import { KEY } from './scan';
+import { isHigh } from '../lib/tier';
 
 // A skeleton clock for the shelf above "IA e automação": work that goes on by itself. All that moves in it is geared for
 // real (the centre wheel once an hour, the fourth once a minute, five beats a second) and its hands tell the time in
@@ -299,6 +300,7 @@ export function buildMovement(kit) {
     const sheet = put(geometry, light.catcher(m, strong), x, y, z, root);
     sheet.renderOrder = 1;
     sheet.userData.live = true;
+    sheet.visible = isHigh; // (a black sheet until its shader makes a shadow of it: see `refine`)
   };
   const blank = tex(canvasTexture(4, 4, (g, w, h) => ((g.fillStyle = '#fff'), g.fillRect(0, 0, w, h))));
   shade(0.72, new THREE.PlaneGeometry(0.6, 0.42), 0, 0.212, -0.1985);
@@ -309,6 +311,7 @@ export function buildMovement(kit) {
   let [ahead, asked] = [0, -1e9];
   return {
     root,
+    refine: warm => light.refine(root, warm),
     update(time) {
       const now = Date.now() / 1000;
       if (time - asked > 60) {

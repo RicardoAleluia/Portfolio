@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { subscribe } from './lib/loop';
-import { releaseMouse, takeMouse } from './lib/mouse';
+import { mouseHeld, releaseMouse, takeMouse } from './lib/mouse';
+import { byTier, isHigh, isLow, TOUCH } from './lib/tier';
+import './lib/textures';
 import { buildPad, COLORS, FLOOR, makeMaterials, solidify } from './holo/materials';
 import { forgetShapes } from './holo/kit';
 import { buildSetup } from './holo/office';
 import { buildNinjaRig } from './holo/ninjahand';
 import { LENSES } from './holo/lenses';
 import { shareDepth } from './holo/cityglsl';
+import { buildSmooth } from './holo/smooth';
 import { LIMIT } from './holo/telescope';
 import { STRIPS } from './HoloDesktop';
 import { buildRemoteRig } from './holo/remote';
 import { buildWateringRig } from './holo/watering';
 import { play, sustain } from './holo/sounds';
-import { roomLights } from './holo/roomLights';
+import { lensFor, roomLights } from './holo/roomLights';
 import { TV_CHANNEL_COUNT } from './holo/tv';
 import { buildTitleBeams } from './holo/title';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
@@ -120,15 +123,19 @@ export default function HoloScene(props) {
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return undefined;
-    const { lowPower = false, reduce = false, portals: portalDepths = [], stack = [], items = [] } = propsRef.current;
+    const { reduce = false, portals: portalDepths = [], stack = [], items = [] } = propsRef.current;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: !lowPower, premultipliedAlpha: true, stencil: true });
+    // (A phone's chip smooths edges almost for nothing: it draws a small square at a time.)
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: isHigh || TOUCH, premultipliedAlpha: true, stencil: true });
     renderer.setClearColor(0x000000, 0);
+    // (Asking each shader how it went holds the page up until it is done.)
+    renderer.debug.checkShaderErrors = isHigh || import.meta.env.DEV;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.shadowMap.enabled = !lowPower;
+    renderer.shadowMap.enabled = !isLow;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false;
     mount.appendChild(renderer.domElement);
+    const polish = isHigh || TOUCH ? null : buildSmooth(renderer);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
@@ -143,17 +150,18 @@ export default function HoloScene(props) {
 
     // Ricardo's desk setup against the back wall: it scans in (hologram, then solid, bottom up)
     // once the room has turned real after ENTRAR.
-    const setup = buildSetup({ lowPower });
+    const setup = buildSetup();
     setup.group.visible = false;
     scene.add(setup.group);
     // The entrance title: beams from the side walls meet in the middle and write it.
-    const title = buildTitleBeams();
+    const title = buildTitleBeams(TOUCH);
     scene.add(title.group);
     // The sword in the visitor's hands hangs off the camera (so the camera joins the scene).
     const swordRig = buildNinjaRig(setup.sword, setup.swordScale);
     camera.add(swordRig.root);
     swordRig.setLayer(3);
-    swordRig.onStrike = (kind, roll) => setup.wreck.strike(camera, roll, kind);
+    const slash = new THREE.Object3D(); // (which way a tap sent it)
+    swordRig.onStrike = (kind, roll) => setup.wreck.strike(TOUCH && kind !== 'stab' ? slash : camera, roll, kind);
     // Layers: 0 everything, 2 only what this camera sees, 3 the visitor's hands and what they hold.
     // The TV remote, likewise in hand once picked up from the sofa.
     const remoteRig = buildRemoteRig();
@@ -167,16 +175,35 @@ export default function HoloScene(props) {
     camera.layers.enable(3);
     camera.layers.enable(5); // what the polished floor doesn't mirror
     scene.add(camera);
+    // (What the visitor only holds later on: the weaker machines have it built after the coming in.)
+    const rigs = [swordRig, remoteRig, wateringRig];
+    if (!isHigh) [...rigs, robot, reflection].forEach(it => (it.root.userData.later = true));
+    // Everything the loading screen makes ready.
+    const everything = fn => {
+      const walk = o => {
+        if (o.userData.later) return;
+        fn(o);
+        o.children.forEach(walk);
+      };
+      walk(scene);
+    };
     const pmrem = new THREE.PMREMGenerator(renderer);
     // The office's metal reflects a real workshop (a photograph all round, CC0 from Poly Haven).
     // Everything the visit needs is made ready behind the loading screen, so that nothing stands still
     // later on: the room put together, its shaders built, its pictures sent to the card, all of it drawn once.
     const told = (part, doing) => propsRef.current.onLoad?.(part, doing);
     // (A frame at a time: the screen has the card to itself in between.)
-    const rest = () => new Promise(resolve => {
+    const nextFrame = () => new Promise(resolve => {
       const id = setTimeout(resolve, 60);
       requestAnimationFrame(() => setTimeout(() => (clearTimeout(id), resolve()), 0));
     });
+    // (On the weaker machines a frame takes long, and there are hundreds of small steps: as many to each as fit in it.)
+    let working = performance.now();
+    const rest = isHigh ? nextFrame : async () => {
+      if (performance.now() - working < 16) return;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      working = performance.now();
+    };
     // Every shader asked for has been built (asking one for anything sooner would hold all up).
     const settled = async () => {
       while (!gone && renderer.info.programs.some(p => !p.isReady())) await new Promise(resolve => setTimeout(resolve, 30));
@@ -192,7 +219,7 @@ export default function HoloScene(props) {
         if (!found.has(v.source)) found.set(v.source, new Set());
         found.get(v.source).add(v);
       };
-      scene.traverse(o => [o.material].flat().forEach(m => {
+      everything(o => [o.material].flat().forEach(m => {
         if (!m) return;
         Object.values(m).forEach(look);
         Object.values(m.uniforms ?? {}).forEach(u => look(u?.value));
@@ -228,11 +255,13 @@ export default function HoloScene(props) {
       setup.fitWall(ROOM_HALF / SETUP_SCALE, (ROOM_DEPTH - ROOM_FRONT) / SETUP_SCALE, ROOM_HIGH / SETUP_SCALE);
       const target = new THREE.WebGLRenderTarget(64, 36, { type: THREE.HalfFloatType });
       // Twice over: what the polished floor mirrors is drawn into a picture, with shaders of its own.
+      // (Not on the weaker machines: their mirror does with the screen's, see office.js.)
       const asked = [new Set(), new Set()];
+      const sides = isHigh ? [null, target] : [null];
       const build = async (from, to) => {
-        for (const [turn, into] of [null, target].entries()) {
+        for (const [turn, into] of sides.entries()) {
           const things = [];
-          scene.traverse(o => {
+          everything(o => {
             if (!o.material) return;
             const kind = kindOf(o);
             if (!asked[turn].has(kind)) asked[turn].add(kind), things.push(o);
@@ -240,7 +269,7 @@ export default function HoloScene(props) {
           const all = things.length;
           while (things.length && !over()) {
             const name = !turn && setup.nameOf?.(things[0]);
-            told(from + (to - from) * (0.5 * turn + 0.5 * (1 - things.length / all)), name ? `A montar ${name}` : undefined);
+            told(from + ((to - from) * (turn + 1 - things.length / all)) / sides.length, name ? `A montar ${name}` : undefined);
             const some = things.splice(0, 12);
             setup.group.visible = true;
             renderer.setRenderTarget(into);
@@ -259,7 +288,7 @@ export default function HoloScene(props) {
         const opening = new Map();
         while (queue.length && performance.now() < until) {
           // (Some are being unpacked while one is sent.)
-          queue.slice(0, 8).forEach(p => isThere(p.source.data) && !opening.has(p) && opening.set(p, unpacked(p)));
+          queue.slice(0, isLow ? 2 : 8).forEach(p => isThere(p.source.data) && !opening.has(p) && opening.set(p, unpacked(p)));
           const p = queue.shift();
           if (opening.has(p)) send(p, await opening.get(p));
           else queue.push(p);
@@ -270,7 +299,7 @@ export default function HoloScene(props) {
       };
       // The shaders are asked for first: they are built by the card's own workers, while the pictures are sent and
       // what the telescope shows is fetched and put together.
-      const later = Promise.all([setup.load?.(renderer, camera, rest), remoteRig.prepare(), swordRig.prepare(), wateringRig.prepare()]);
+      const later = Promise.all([setup.load?.(renderer, camera, rest), ...(isHigh ? [remoteRig.prepare(), swordRig.prepare(), wateringRig.prepare()] : [])]);
       await build(0.2, 0.36);
       if (over()) return;
       told(0.36, 'A trazer as texturas');
@@ -296,8 +325,8 @@ export default function HoloScene(props) {
       const things = [];
       const lamps = [];
       const mirrored = new Set();
-      scene.traverse(o => o.geometry && o.layers.mask === 1 && mirrored.add(o));
-      scene.traverse(o => (o.isLight ? lamps : o.geometry ? things : []).push(o));
+      everything(o => o.geometry && o.layers.mask === 1 && mirrored.add(o));
+      everything(o => (o.isLight ? lamps : o.geometry ? things : []).push(o));
       eye.layers.set(28);
       const count = things.length;
       setup.group.position.set(0, 0, 0);
@@ -306,6 +335,8 @@ export default function HoloScene(props) {
       scene.updateMatrixWorld(true);
       scene.matrixWorldAutoUpdate = false;
       const drawn = new Set();
+      // (With the room's lamps there for all of it: without them the card would build many shaders over again, for nothing.)
+      if (!isHigh) setup.group.visible = true;
       while (things.length) {
         const name = setup.nameOf?.(things.at(-1));
         told(0.76 + 0.16 * (1 - things.length / count), name ? `A pôr no lugar ${name}` : undefined);
@@ -333,15 +364,18 @@ export default function HoloScene(props) {
         renderer.setViewport(0, 0, 64, 36);
         renderer.render(scene, eye);
         renderer.setViewport(0, 0, size.width, size.height);
-        some.forEach(o => mirrored.has(o) || o.layers.disable(28));
-        renderer.setRenderTarget(target);
-        renderer.render(scene, eye);
-        renderer.setRenderTarget(null);
+        if (isHigh) {
+          some.forEach(o => mirrored.has(o) || o.layers.disable(28));
+          renderer.setRenderTarget(target);
+          renderer.render(scene, eye);
+          renderer.setRenderTarget(null);
+        }
         put.reverse().forEach(([o, visible, frustumCulled, mask]) => (Object.assign(o, { visible, frustumCulled }), (o.layers.mask = mask)));
         await rest();
         if (over()) break;
       }
       scene.matrixWorldAutoUpdate = true;
+      if (!isHigh) setup.group.visible = false;
       if (over()) return;
       target.dispose();
       eye.layers.enableAll();
@@ -360,7 +394,7 @@ export default function HoloScene(props) {
         eye.updateMatrixWorld();
         setup.update(0.016, 0, eye.position);
         renderer.shadowMap.needsUpdate = true;
-        renderer.render(scene, eye);
+        isHigh ? renderer.render(scene, eye) : setup.draw(renderer, scene, eye);
         await rest();
         if (over()) return;
       }
@@ -371,13 +405,14 @@ export default function HoloScene(props) {
       for (const since of [0, 0.3, 0.9, 1.74, 2.0, 2.4, 3.0]) {
         setup.comeIn(since, 0, eye.position);
         renderer.shadowMap.needsUpdate = true;
-        renderer.render(scene, eye);
+        isHigh ? renderer.render(scene, eye) : setup.draw(renderer, scene, eye);
         await rest();
         if (over()) return;
       }
       setup.setScan(10, 0);
       told(0.98);
-      if (setup.telescope) {
+      // (The weaker machines fetch what the telescope shows when somebody looks through it.)
+      if (isHigh && setup.telescope) {
         for (const [yaw, pitch] of [[0.06, -0.35], [1.0, -0.6], [0.5, -0.9]]) {
           setup.group.updateWorldMatrix(true, true);
           setup.telescope.look(yaw, pitch, 0.075);
@@ -399,6 +434,27 @@ export default function HoloScene(props) {
       setup.group.visible = false;
       setup.group.position.copy(place);
       renderer.clear();
+    };
+    // (The weaker machines, once the visitor is in.) What was left for later, without holding anything up: shaders built
+    // by the card's own workers, pictures sent one at a time.
+    const afterwards = async () => {
+      const warm = async meshes => {
+        renderer.compile({ traverse: fn => meshes.forEach(o => o.traverse(fn)), traverseVisible() {} }, camera, scene);
+        await settled();
+      };
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      for (const rig of rigs) {
+        if (gone) return;
+        await rig.prepare();
+        delete rig.root.userData.later;
+        await warm([rig.root]);
+        for (const p of pictures()) {
+          if (gone) return;
+          if (isThere(p.source.data)) send(p, await unpacked(p));
+          await nextFrame();
+        }
+      }
+      if (!isLow && !gone) await setup.refine?.(warm);
     };
     // Another language chosen: what has been painted anew goes to the card now, one at a time, not all at the first step in.
     let unlisten = null;
@@ -464,7 +520,7 @@ export default function HoloScene(props) {
             if (gone) return;
             told(1, 'Tudo pronto');
             // (Nothing else is being fetched by now: the films may start.)
-            setup.tv.fetch();
+            if (!isLow) setup.tv.fetch();
             unlisten = onLang(freshen);
           });
       }
@@ -633,8 +689,9 @@ export default function HoloScene(props) {
       quality.step = step;
       quality.easy = 0;
       quality.quiet = 3;
-      setup.simplify(step >= 2);
-      const scale = [1, 0.8, 0.8, 0.65, 0.5][step];
+      // (The weaker machines' mirror costs next to nothing: it is the last to go.)
+      setup.simplify(step >= (isHigh ? 2 : 4));
+      const scale = (isHigh ? [1, 0.8, 0.8, 0.65, 0.5] : [1, 0.88, 0.76, 0.65, 0.5])[step];
       if (scale === quality.scale) return;
       quality.scale = scale;
       resize();
@@ -670,9 +727,14 @@ export default function HoloScene(props) {
     const resize = () => {
       size.width = Math.max(1, mount.clientWidth);
       size.height = Math.max(1, mount.clientHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.25 : 1.5) * quality.scale);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * quality.scale);
       renderer.setSize(size.width, size.height, false);
     };
+    const onLost = event => {
+      event.preventDefault();
+      propsRef.current.onLost?.();
+    };
+    if (!isHigh) renderer.domElement.addEventListener('webglcontextlost', onLost);
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
     resize();
@@ -685,7 +747,13 @@ export default function HoloScene(props) {
       // (Through the telescope: from its lens, a narrow field, nothing near.)
       const scope = state.scope?.open ? state.scope : null;
       const near = scope ? 1.5 : 0.02;
-      const f = scope ? 0.5 / Math.tan(scope.field / 2) : view.f;
+      // (Upright, a phone would see a slit of the room: it is given a wider lens, once inside. The telescope's field
+      // is round, so it goes by the shorter side.)
+      if (TOUCH) {
+        const wide = view.onAxis && roomLights.covered ? lensFor(aspect, view.f) : 1;
+        roomLights.lens += (wide - roomLights.lens) * (Math.abs(wide - roomLights.lens) < 0.01 ? 1 : 0.06);
+      }
+      const f = scope ? (0.5 * (TOUCH ? Math.min(1, aspect) : 1)) / Math.tan(scope.field / 2) : view.f / roomLights.lens;
       const k = near / f;
       camera.position.set(view.x + (view.walkX ?? 0), view.y + (view.lift ?? 0), view.f - camZ);
       // First-person look (GridScan turns its rays the same way): yaw right +, pitch up +.
@@ -739,8 +807,11 @@ export default function HoloScene(props) {
       robot.root.visible && robot.bot.visible && raycaster.intersectObjects(robotMeshes, false).length > 0;
     // Things react only from close by (world units: the room is 1 high, 2.8 m): REACH to use them, a
     // little less to put the sword back on its stand.
-    const REACH = 1.8 / 2.8;
-    const HAND_REACH = 0.62;
+    // (On a touch screen one taps what one sees, without walking up to it first.)
+    const REACH = (TOUCH ? 3.6 : 1.8) / 2.8;
+    const HAND_REACH = TOUCH ? REACH : 0.62;
+    // Where the visitor points at: the middle of the window (null), or, for a tap, where the finger was.
+    const finger = { x: null, y: null, at: -1e9 };
     // Setup pieces under the crosshair (centre of the screen while the mouse is captured): the nearest
     // one within reach (not the chair while sitting in it).
     // Each target is aimed at by its box (measured once, in its own frame): the things themselves have
@@ -778,7 +849,7 @@ export default function HoloScene(props) {
     };
     const setupTarget = () => {
       if (!setup.group.visible || state.setupReady !== true) return null;
-      setRay(size.width / 2, size.height / 2);
+      setRay(finger.x ?? size.width / 2, finger.y ?? size.height / 2);
       const seated = propsRef.current.viewRef?.current?.seated;
       const hits = [];
       for (const target of setup.targets) {
@@ -800,20 +871,26 @@ export default function HoloScene(props) {
       const best = picked?.target ?? null;
       const bestDistance = picked?.near ?? Infinity;
       state.aimDistance = bestDistance;
-      return bestDistance <= (best?.reach ?? REACH) ? best : null;
+      // (What a finger points out may be anywhere in the room: one is taken to it.)
+      return finger.x !== null || bestDistance <= (best?.reach ?? REACH) ? best : null;
     };
     // What the crosshair's label says: with the sword in hand only its stand (when near enough);
     // with the remote, the lights and the TV.
+    // (What the sword needs is only got ready once somebody goes for it, on the weaker machines.)
+    const sharpen = () => isHigh || setup.wreck.arm(renderer, camera, scene, rest);
     const aimLabel = () => {
-      setup.aimAt(null);
+      // (The TV goes on being pointed at for a while after a tap on it, as it is with the mouse on it.)
+      const tapped = TOUCH && performance.now() - finger.at < 4000;
+      if (!tapped) setup.aimAt(null);
       if (state.scope || state.watering) return null;
       if (state.board) return boardLabel();
       if (propsRef.current.viewRef?.current?.focusing) return null; // (on the way back)
       const target = setupTarget();
-      setup.aimAt(target?.id ?? null, raycaster.ray);
+      if (!TOUCH) setup.aimAt(target?.id ?? null, raycaster.ray);
+      if (target?.id === 'espada') sharpen();
       if (swordRig.holding) return target?.id === 'espada' && state.aimDistance < HAND_REACH ? 'Guardar a espada' : null;
       if (target?.id === 'tv' && !setup.wreck.broken('tv')) return target.label;
-      if (target && setup.wreck.broken(target.id)) return 'Está partido\nC para arranjar tudo';
+      if (target && setup.wreck.broken(target.id)) return TOUCH ? 'Está partido' : 'Está partido\nC para arranjar tudo';
       if (remoteRig.holding && (!target || target.item || target.id === 'tv' || target.id === 'vidro' || target.id === 'sofa' || target.id === 'cortica' || target.id.startsWith('planta-'))) {
         const resting = propsRef.current.viewRef?.current?.resting;
         if (target?.id === 'sofa' && !resting) return target.label;
@@ -928,7 +1005,7 @@ export default function HoloScene(props) {
       else boardBack();
     };
     const onBoardMove = event => {
-      if (state.board && document.pointerLockElement) moveCursor(cursor.x + event.movementX, cursor.y + event.movementY);
+      if (state.board && !TOUCH && mouseHeld()) moveCursor(cursor.x + event.movementX, cursor.y + event.movementY);
     };
     const onBoardKey = event => {
       if (!state.board || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -962,7 +1039,7 @@ export default function HoloScene(props) {
     const takeBack = () => {
       stopTaking?.();
       const take = event => {
-        if (document.pointerLockElement) stopTaking?.();
+        if (mouseHeld()) stopTaking?.();
         else if (event?.key !== 'Escape' && !event?.target?.closest?.('[data-ui]')) takeMouse();
       };
       const timers = [1300, 1900].map(ms => window.setTimeout(take, ms));
@@ -976,7 +1053,7 @@ export default function HoloScene(props) {
       };
     };
     const onLockChange = () => {
-      if (document.pointerLockElement) {
+      if (mouseHeld()) {
         stopTaking?.();
         return;
       }
@@ -1002,14 +1079,15 @@ export default function HoloScene(props) {
       propsRef.current.onScope?.(null);
       propsRef.current.onSetupClick?.('telescopio', null);
     };
-    const onScopeMove = event => {
+    const turnScope = (dx, dy) => {
       const s = state.scope;
-      if (!s?.open || !document.pointerLockElement) return;
+      if (!s?.open || !mouseHeld()) return;
       // (Across the field at the same pace whatever the power.)
-      const pace = (s.field / size.height) * 1.1;
-      s.wantYaw = Math.min(LIMIT.right, Math.max(LIMIT.left, s.wantYaw + event.movementX * pace));
-      s.wantPitch = Math.min(LIMIT.up, Math.max(LIMIT.down, s.wantPitch - event.movementY * pace));
+      const pace = (s.field / (TOUCH ? Math.min(size.width, size.height) : size.height)) * 1.1;
+      s.wantYaw = Math.min(LIMIT.right, Math.max(LIMIT.left, s.wantYaw + dx * pace));
+      s.wantPitch = Math.min(LIMIT.up, Math.max(LIMIT.down, s.wantPitch - dy * pace));
     };
+    const onScopeMove = event => TOUCH || turnScope(event.movementX, event.movementY);
     const onScopeWheel = event => {
       const s = state.scope;
       if (s?.open) s.zoom = Math.min(1.35, Math.max(LENSES[s.lens].closest, s.zoom * Math.exp(event.deltaY * 0.0012)));
@@ -1210,6 +1288,18 @@ export default function HoloScene(props) {
       return done;
     };
     setupInfo.broken = id => setup.wreck.broken(id);
+    // For the fingers (Touch.jsx): a tap (window px), and, at the telescope, a drag and a pinch (how much closer).
+    setupInfo.tap = (x, y) => {
+      const p = propsRef.current;
+      if (!p.active || !p.vanish || !mouseHeld()) return;
+      Object.assign(finger, { x, y, at: performance.now() });
+      if (state.board) moveCursor(x - size.width / 2, y - size.height / 2);
+      use();
+      finger.x = finger.y = null;
+    };
+    setupInfo.drag = (dx, dy) => turnScope(dx, dy);
+    setupInfo.pinch = by => onScopeWheel({ deltaY: -Math.log(by) / 0.0012 });
+    setupInfo.lens = i => changeLens(i);
     if (propsRef.current.setupRef) propsRef.current.setupRef.current = setupInfo;
     const hitItem = () => {
       const candidates = showcase.filter(s => s.holder.visible && s.progress > 0.6).map(s => s.hit);
@@ -1225,7 +1315,7 @@ export default function HoloScene(props) {
       inverseRoot.copy(robot.root.matrixWorld).invert();
       let total = 0;
       robotMeshes.forEach(m => (total += m.geometry.attributes.position.count));
-      const stride = Math.max(1, Math.ceil(total / (lowPower ? 900 : 2600)));
+      const stride = Math.max(1, Math.ceil(total / byTier(2600, 2600, 900)));
       const home = [];
       robotMeshes.forEach(mesh => {
         const position = mesh.geometry.attributes.position;
@@ -1307,11 +1397,108 @@ export default function HoloScene(props) {
       pointer.moved = true;
     };
 
+    // (A fingertip is no crosshair: if there is nothing right under it, what is just beside it.)
+    const underFinger = () => {
+      const found = setupTarget();
+      if (found || finger.x === null) return found;
+      const { x, y } = finger;
+      for (let i = 0; i < 8; i++) {
+        finger.x = x + 16 * Math.cos((i * Math.PI) / 4);
+        finger.y = y + 16 * Math.sin((i * Math.PI) / 4);
+        const beside = setupTarget();
+        if (beside) return beside;
+      }
+      Object.assign(finger, { x, y });
+      return setupTarget();
+    };
+    // A click in the room, on whatever the crosshair points at (or a tap, on what is under the finger).
+    const use = () => {
+      const p = propsRef.current;
+      if (state.board) {
+        clickBoard();
+        return;
+      }
+      if (state.scope) {
+        if (state.scope.open && !TOUCH) leaveScope();
+        return;
+      }
+      // Still stepping back from the boards or the panel: a hasty click must not open them again.
+      if (p.viewRef?.current?.focusing) {
+        if (!p.screen) p.onSetupClick?.('cortica', null);
+        return;
+      }
+      if (state.watering) return;
+      const time = performance.now() / 1000;
+      const target = underFinger();
+      if (finger.x !== null) {
+        setup.aimAt(target?.id ?? null, raycaster.ray, true);
+        // (The sword goes where the finger did.)
+        slash.position.copy(raycaster.ray.origin);
+        slash.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+        slash.lookAt(tmp.copy(raycaster.ray.origin).sub(raycaster.ray.direction));
+        slash.updateMatrixWorld();
+      }
+      // Sword in hand: a click on its stand, close by, puts it back; any other is a swing (G too).
+      if (swordRig.holding) {
+        if (target?.id === 'espada' && state.aimDistance < HAND_REACH) putSwordBack();
+        else swordRig.swing();
+        return;
+      }
+      // (What the sword has broken no longer does anything.)
+      if (target && setup.wreck.broken(target.id)) return;
+      const resting = p.viewRef?.current?.resting;
+      // Remote in hand: lamps, switches, doors and drawers still work; the sofa still
+      // takes you; anything else is the remote's OK button (next channel, or OK in the streaming app).
+      if (remoteRig.holding) {
+        if (target?.id === 'sofa' && !resting) p.onSetupClick?.(target.id, restInfo(target.id));
+        else if (target?.id === 'tv') {
+          setup.toggle('tv', time);
+          remoteRig.press(time);
+        } else if (target && target.id !== 'vidro' && setup.toggle(target.id, time)) return;
+        else if (!setup.tv.on) pressRemote('ok');
+        return;
+      }
+      if (target?.id === 'espada') {
+        setup.sword.visible = false;
+        sharpen();
+        swordRig.pickUp();
+        play('espada-tirar', { volume: 0.4, wait: 0.15 });
+        p.onSword?.(true);
+      } else if (target?.item) {
+        // It stands for a part of the portfolio: open it.
+        window.setTimeout(releaseMouse, 0);
+        p.onOpenItem?.(target.item);
+      } else if (target?.id === 'telescopio') {
+        lookThrough();
+      } else if (target?.id === 'cortica') {
+        showBoard(null, 'board');
+      } else if (target?.id === 'contactos') {
+        showBoard(null, 'panel');
+      } else if (target?.card) {
+        showBoard(null, target.card);
+      } else if (target?.id.startsWith('planta-')) {
+        waterPlant(target.id);
+      } else if (target?.id === 'comando') {
+        setup.held.comando = true;
+        remoteRig.pickUp();
+        p.onRemote?.(true);
+      } else if (target?.id === 'sofa') {
+        const was = state.seatSide;
+        const info = restInfo(target.id);
+        // (Seated, a click on the other seat moves over to it; on one's own, up.)
+        if (resting === target.id && was === info.side) p.onSetupClick?.(null);
+        else p.onSetupClick?.(target.id, info);
+      } else if (target && setup.toggle(target.id, time)) {
+        // Switched or opened in place.
+      } else if (target) p.onSetupClick?.(target.id, setupInfo(target.id));
+      else if (p.viewRef?.current?.seated && !TOUCH) p.onSetupClick?.(null);
+    };
+
     const onPointerDown = event => {
       const p = propsRef.current;
       if (!p.active || state.startedAt < 0) return;
       // Sword in hand: the right button thrusts.
-      if (event.button === 2 && p.vanish && swordRig.holding && document.pointerLockElement && !state.board && !state.scope && !state.watering && !p.viewRef?.current?.focusing) {
+      if (event.button === 2 && p.vanish && swordRig.holding && mouseHeld() && !state.board && !state.scope && !state.watering && !p.viewRef?.current?.focusing) {
         swordRig.stab();
         return;
       }
@@ -1319,77 +1506,8 @@ export default function HoloScene(props) {
       if (event.target.closest?.('[data-ui]')) return;
       // First person: clicks go to whatever the crosshair points at (only once the mouse is captured).
       if (p.vanish) {
-        if (document.pointerLockElement) {
-          if (state.board) {
-            clickBoard();
-            return;
-          }
-          if (state.scope) {
-            if (state.scope.open) leaveScope();
-            return;
-          }
-          // Still stepping back from the boards or the panel: a hasty click must not open them again.
-          if (p.viewRef?.current?.focusing) {
-            if (!p.screen) p.onSetupClick?.('cortica', null);
-            return;
-          }
-          if (state.watering) return;
-          const time = performance.now() / 1000;
-          const target = setupTarget();
-          // Sword in hand: a click on its stand, close by, puts it back; any other is a swing (G too).
-          if (swordRig.holding) {
-            if (target?.id === 'espada' && state.aimDistance < HAND_REACH) putSwordBack();
-            else swordRig.swing();
-            return;
-          }
-          // (What the sword has broken no longer does anything.)
-          if (target && setup.wreck.broken(target.id)) return;
-          const resting = p.viewRef?.current?.resting;
-          // Remote in hand: lamps, switches, doors and drawers still work; the sofa still
-          // takes you; anything else is the remote's OK button (next channel, or OK in the streaming app).
-          if (remoteRig.holding) {
-            if (target?.id === 'sofa' && !resting) p.onSetupClick?.(target.id, restInfo(target.id));
-            else if (target?.id === 'tv') {
-              setup.toggle('tv', time);
-              remoteRig.press(time);
-            } else if (target && target.id !== 'vidro' && setup.toggle(target.id, time)) return;
-            else if (!setup.tv.on) pressRemote('ok');
-            return;
-          }
-          if (target?.id === 'espada') {
-            setup.sword.visible = false;
-            swordRig.pickUp();
-            play('espada-tirar', { volume: 0.4, wait: 0.15 });
-            p.onSword?.(true);
-          } else if (target?.item) {
-            // It stands for a part of the portfolio: open it.
-            window.setTimeout(releaseMouse, 0);
-            p.onOpenItem?.(target.item);
-          } else if (target?.id === 'telescopio') {
-            lookThrough();
-          } else if (target?.id === 'cortica') {
-            showBoard(null, 'board');
-          } else if (target?.id === 'contactos') {
-            showBoard(null, 'panel');
-          } else if (target?.card) {
-            showBoard(null, target.card);
-          } else if (target?.id.startsWith('planta-')) {
-            waterPlant(target.id);
-          } else if (target?.id === 'comando') {
-            setup.held.comando = true;
-            remoteRig.pickUp();
-            p.onRemote?.(true);
-          } else if (target?.id === 'sofa') {
-            const was = state.seatSide;
-            const info = restInfo(target.id);
-            // (Seated, a click on the other seat moves over to it; on one's own, up.)
-            if (resting === target.id && was === info.side) p.onSetupClick?.(null);
-            else p.onSetupClick?.(target.id, info);
-          } else if (target && setup.toggle(target.id, time)) {
-            // Switched or opened in place.
-          } else if (target) p.onSetupClick?.(target.id, setupInfo(target.id));
-          else if (p.viewRef?.current?.seated) p.onSetupClick?.(null);
-        }
+        // (A finger's tap comes through Touch.jsx.)
+        if (mouseHeld() && !TOUCH) use();
         return;
       }
       if (bugs.active) {
@@ -1455,7 +1573,7 @@ export default function HoloScene(props) {
     const onKeyUp = event => walk.keys.delete(event.key.toLowerCase());
     // The wheel turns the knob that is aimed at; else, remote in hand, channel up and down.
     const onWheel = event => {
-      if (!document.pointerLockElement || Math.abs(event.deltaY) < 1 || state.scope || state.board) return;
+      if (!mouseHeld() || Math.abs(event.deltaY) < 1 || state.scope || state.board) return;
       const time = performance.now() / 1000;
       const { turns } = setupTarget() ?? {};
       if (turns) {
@@ -1538,7 +1656,7 @@ export default function HoloScene(props) {
       const p = propsRef.current;
       const time = now / 1000;
       const dt = state.last ? Math.min(0.05, Math.max(0, time - state.last)) : 1 / 60;
-      if (state.cameIn && setup.group.visible && !reduce && state.last && time - state.last < 0.5) {
+      if (state.cameIn && setup.group.visible && (!reduce || !isHigh) && state.last && time - state.last < 0.5) {
         quality.quiet += time - state.last;
         // (The coming in and the first seconds after it don't count; what was given up comes back once there is
         // room for it, though not over and over.)
@@ -1549,7 +1667,8 @@ export default function HoloScene(props) {
             const each = quality.sum / quality.frames;
             quality.sum = quality.frames = 0;
             quality.easy = each < 1 / 50 ? quality.easy + 1 : 0;
-            if (each > 1 / 34 && quality.step < 4) setQuality(quality.step + 1);
+            // (A phone that saves its battery draws thirty a second, however little there is to draw.)
+            if (each > 1 / (isLow ? 26 : 34) && quality.step < 4) setQuality(quality.step + 1);
             else if (quality.easy >= 3 && quality.step > 0 && quality.back < 3) {
               quality.back += 1;
               setQuality(quality.step - 1);
@@ -1703,7 +1822,7 @@ export default function HoloScene(props) {
       mood.pad *= 1 - clamp01((vanishT - 0.4) / 0.3);
       if (vanishT >= 1) robot.root.visible = reflection.root.visible = false;
       // The title hangs where the guide used to stand, at the same depth.
-      title.update({ t: t - 0.2, time, aspect, depth: -Math.min(camZ + dolly + ROBOT_DEPTH, roomDepth - 0.3), out: clamp01(vanishT / 0.7), reduce, hover: Boolean(p.enterRef?.current?.matches(':hover, :focus-visible')), over: [...(p.languagesRef?.current?.children ?? [])].map(b => b.matches(':hover, :focus-visible')) });
+      title.update({ t: t - 0.2, time, aspect, depth: -Math.min(camZ + dolly + (TOUCH ? 0.15 : ROBOT_DEPTH), roomDepth - 0.3), out: clamp01(vanishT / 0.7), reduce, hover: Boolean(p.enterRef?.current?.matches(':hover, :focus-visible')), over: [...(p.languagesRef?.current?.children ?? [])].map(b => b.matches(':hover, :focus-visible')) });
 
       // The room scans in first, then what stands in it.
       if (p.vanish) {
@@ -1746,6 +1865,7 @@ export default function HoloScene(props) {
           state.setupReady = usable;
           state.cameIn = roomLights.formed = done;
           if (done) p.onFormed?.();
+          if (done && !isHigh && !state.after) (state.after = true), afterwards().catch(error => console.warn(error));
         }
         // While the PC is being used (or the camera is on its way to it), where its screen is in the
         // window (CSS --pc-*), so the live desktop sits exactly on it.
@@ -1756,7 +1876,7 @@ export default function HoloScene(props) {
         // The screen's picture is painted as seen from where the camera stops to use the PC, so it
         // is repainted when that changes (window size, scale) and each minute for its clock. Soon
         // after the change, not on every frame of a window resize.
-        const paintKey = `${size.width}x${size.height}:${scale.toFixed(4)}:${view?.f}:${Math.floor(Date.now() / 60000)}`;
+        const paintKey = `${size.width}x${size.height}:${scale.toFixed(4)}:${view?.f / roomLights.lens}:${Math.floor(Date.now() / 60000)}`;
         if (view?.f && paintKey !== state.paintKey) {
           if (paintKey !== state.paintWant) {
             state.paintWant = paintKey;
@@ -1764,11 +1884,11 @@ export default function HoloScene(props) {
           }
           if (time >= state.paintAt) {
             state.paintKey = paintKey;
-            setup.paintScreen({ width: size.width, height: size.height, f: view.f, scale });
+            setup.paintScreen({ width: size.width, height: size.height, f: view.f / roomLights.lens, scale });
           }
         }
         // What the crosshair points at (for its label), reported only when it changes.
-        const aimed = document.pointerLockElement ? aimLabel() : null;
+        const aimed = mouseHeld() ? aimLabel() : null;
         if (aimed !== state.aimed) {
           state.aimed = aimed;
           p.onAim?.(aimed);
@@ -2009,8 +2129,8 @@ export default function HoloScene(props) {
       });
       orbit.visible = state.stack > 0.01;
 
-      if (setup.group.visible) setup.draw(renderer, scene, camera);
-      else renderer.render(scene, camera);
+      const paint = () => (setup.group.visible ? setup.draw(renderer, scene, camera) : renderer.render(scene, camera));
+      polish ? polish.draw(paint) : paint();
 
       // The page's ENTRAR button lies exactly over the one written in light.
       // (And those of the languages.)
@@ -2018,11 +2138,13 @@ export default function HoloScene(props) {
         if (!button) return;
         words.localToWorld(tmp.set(-0.5, half, 0)).project(camera);
         const left = (tmp.x * 0.5 + 0.5) * size.width;
-        const top = (0.5 - tmp.y * 0.5) * size.height;
+        let top = (0.5 - tmp.y * 0.5) * size.height;
         words.localToWorld(tmp.set(0.5, -half, 0)).project(camera);
+        let high = (0.5 - tmp.y * 0.5) * size.height - top;
+        if (TOUCH && high < 44) (top -= (44 - high) / 2), (high = 44); // (no smaller than a fingertip)
         button.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
         button.style.width = `${((tmp.x * 0.5 + 0.5) * size.width - left).toFixed(1)}px`;
-        button.style.height = `${((0.5 - tmp.y * 0.5) * size.height - top).toFixed(1)}px`;
+        button.style.height = `${high.toFixed(1)}px`;
       };
       cover(p.enterRef?.current, title.enter, 0.125);
       title.choices.forEach((words, i) => cover(p.languagesRef?.current?.children[i], words, 0.1));
@@ -2081,6 +2203,7 @@ export default function HoloScene(props) {
       title.dispose();
       gone = true;
       workshop?.dispose();
+      polish?.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };

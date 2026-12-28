@@ -16,11 +16,12 @@ export function buildPhysics({ everything, solid, toRoom }) {
   let R = null;
   let world = null;
   let settled = false;
+  let loading = false; // (what is near is in, the rest on its way)
   const entries = new Map(); // mesh → { matrix (when it was entered), now, parts: Map(where it begins → { it: its collider, at: its place then }) }
   const loose = new Set();
   const way = { x: 0, y: -1, z: 0 };
-  const from = { x: 0, y: 0, z: 0 };
   let ray = null;
+  const torn = new Set(); // (what lost a part before it was entered: it is entered whole once mended)
   const [back, place, turn, size] = [new THREE.Matrix4(), new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
 
   const collider = (hull, dress, body) => {
@@ -78,21 +79,35 @@ export function buildPhysics({ everything, solid, toRoom }) {
       return settled;
     },
     /** rest: called between one thing and the next, so that the page stays alive. */
-    async load(rest) {
+    async load(rest, near = null) {
       if (!R) {
         R = (await import('@dimforge/rapier3d-compat')).default;
         await R.init();
         world = new R.World({ x: 0, y: -9.81, z: 0 });
-        ray = new R.Ray(from, way);
+        ray = new R.Ray({ x: 0, y: 0, z: 0 }, way);
         // (Whatever happens, there is a floor.)
         world.createCollider(R.ColliderDesc.cuboid(40, 1, 40).setTranslation(0, -1.0005, 0).setFriction(0.7));
       }
       let since = performance.now();
-      for (const mesh of all()) {
-        if (!entries.has(mesh)) enter(mesh);
-        if (performance.now() - since > 4) (await rest(), (since = performance.now()));
+      const list = all();
+      // (near: a place. What is about there first, and from then on things can fall.)
+      const away = new Map();
+      if (near) {
+        list.forEach(mesh => {
+          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+          const { center, radius } = mesh.geometry.boundingSphere;
+          away.set(mesh, place.copy(center).applyMatrix4(toRoom(mesh)).distanceTo(near) - radius);
+        });
+        list.sort((a, b) => away.get(a) - away.get(b));
+      }
+      for (const mesh of list) {
+        if (near && !loading && away.get(mesh) > 2.5) settled = loading = true;
+        // (Cut down meanwhile, it is not there any more.)
+        if (!entries.has(mesh) && solid(mesh)) enter(mesh);
+        if (performance.now() - since > (near ? 7 : 4)) (await rest(), (since = performance.now()));
       }
       settled = true;
+      loading = false;
     },
     /** What has been moved, built anew or taken away since it was last looked at (objects: only these). */
     refresh(objects = null) {
@@ -101,7 +116,7 @@ export function buildPhysics({ everything, solid, toRoom }) {
       if (!objects) [...entries.keys()].forEach(mesh => now.has(mesh) || entries.get(mesh).away || leave(mesh));
       now.forEach(mesh => {
         const known = entries.get(mesh);
-        if (!known) return void enter(mesh);
+        if (!known) return loading ? undefined : void enter(mesh);
         const matrix = toRoom(mesh);
         if (known.now.elements.every((x, i) => Math.abs(x - matrix.elements[i]) < 1e-4)) return;
         known.now.copy(matrix);
@@ -112,11 +127,13 @@ export function buildPhysics({ everything, solid, toRoom }) {
     /** It is not there any more (from: only the part that begins there), until `restore`. */
     away(mesh, start = null) {
       const it = entries.get(mesh);
-      if (!it) return;
+      if (!it) return void (start !== null && torn.add(mesh));
       it.away = true;
       it.parts.forEach((c, k) => (start === null || k === start) && c.forEach(({ it: one }) => one.setEnabled(false)));
     },
     restore() {
+      torn.forEach(leave);
+      torn.clear();
       entries.forEach(it => ((it.away = false), it.parts.forEach(c => c.forEach(({ it: one }) => one.setEnabled(true)))));
     },
     /** Something may have gone from under them. */

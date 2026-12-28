@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { isMuted, onMuteChange } from '../lib/audio.js';
 import { profile, projects, sections } from '../content';
 import { lang, onLang, t } from '../i18n';
+import { byTier, TOUCH } from '../lib/tier';
 
 // --- ALELUIA PLAY: the streaming app -----------------------------------------------------------------
 // Ricardo's own streaming service (its own name and look): the portfolio's projects and story as
@@ -245,7 +246,12 @@ const filmApp = (g, W, H, font, hit, src) => {
   const dab = document.createElement('canvas');
   dab.width = dab.height = 1;
   const drop = dab.getContext('2d', { willReadFrequently: true });
-  const start = () => film.play().catch(() => ((film.muted = true), film.play().catch(() => {})));
+  // (Refused with sound, it goes without; not so when it was only stopped before it had come.)
+  const start = () => film.play().catch(error => {
+    if (error.name !== 'NotAllowedError' || !wanted) return;
+    film.muted = true;
+    film.play().catch(() => {});
+  });
   const again = () => ((film.currentTime = 0), start());
   const pause = () => (film.ended ? again() : film.paused ? start() : film.pause());
   onLang(() => {
@@ -310,6 +316,8 @@ const filmApp = (g, W, H, font, hit, src) => {
         g.textAlign = 'center';
         g.fillText('A carregar o filme', W / 2, H / 2);
         g.textAlign = 'left';
+        // (The phone may have refused to start it: then this does.)
+        if (TOUCH) hit(0, 0, W, H, 'Ver o filme', start);
         return;
       }
       g.clearRect(0, 0, W, H);
@@ -352,10 +360,10 @@ export const tvScreen = () => {
   const canvas = document.createElement('canvas');
   // (Laid out on 768 × 432, painted finer.)
   const [W, H] = [768, 432];
-  canvas.width = 1280;
-  canvas.height = 720;
+  canvas.width = byTier(1280, 1280, 896);
+  canvas.height = byTier(720, 720, 504);
   const g = canvas.getContext('2d');
-  g.scale(1280 / W, 720 / H);
+  g.scale(canvas.width / W, canvas.height / H);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -705,6 +713,8 @@ export const tvScreen = () => {
       state.turnedAt = time;
       state.shownAt = time;
       state.last = -1;
+      // (At once, on a phone: a film with sound may only be started by the finger that asked for it.)
+      if (TOUCH) films.forEach((f, i) => f.show(state.channel === i));
     },
     // A button of the remote: power, next, prev, up, down, left, right, ok, back. Off, any of them switches it on.
     press(button, time) {

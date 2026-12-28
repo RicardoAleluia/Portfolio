@@ -8,6 +8,7 @@ import { iconUrl, signUrl } from './pc/icons';
 import { CELL, GAP, getLook, ICON, ON_DESKTOP, onLook, PINNED, SEARCH, setLook, TASKBAR, TRAY, WALLPAPERS, wallpaperOf } from './pc/look';
 import { Bars, useScroll } from './pc/scroll';
 import { lang, locale, t } from './i18n';
+import { TOUCH } from './lib/tier';
 import './HoloDesktop.css';
 
 /* ---------------------------------------------------------------------------------------------
@@ -119,7 +120,7 @@ export default function HoloDesktop({ onClose, screen = false }) {
       const h = Math.min(app.h, area.height - 24);
       const x = Math.max(8, Math.min(area.width - w - 8, (area.width - w) / 2 + ((n % 5) - 2) * 30 + 40));
       const y = Math.max(6, Math.min(area.height - h - 6, (area.height - h) / 2 + ((n % 5) - 2) * 18));
-      return [...list, { id: what.id, app: what.app, st: app.open(what.arg), x: Math.round(x), y: Math.round(y), w, h, z, min: false, max: false }];
+      return [...list, { id: what.id, app: what.app, st: app.open(what.arg), x: Math.round(x), y: Math.round(y), w, h, z, min: false, max: TOUCH }];
     });
   }, []);
 
@@ -276,7 +277,7 @@ export default function HoloDesktop({ onClose, screen = false }) {
                   event.stopPropagation();
                   setSelected(spec);
                   setFlyout(null);
-                  if (event.nativeEvent.pointerType === 'touch') openWindow(spec);
+                  if (TOUCH || event.nativeEvent.pointerType === 'touch') openWindow(spec);
                 }}
                 onDoubleClick={() => openWindow(spec)}
                 onKeyDown={event => event.key === 'Enter' && openWindow(spec)}
@@ -331,7 +332,7 @@ export default function HoloDesktop({ onClose, screen = false }) {
 
         {flyout === 'start' && (
           <nav className="pc-fly pc-start" aria-label="Menu Iniciar" onClick={still}>
-            <Field className="pc-start-find" value={words} onChange={setWords} onEnter={() => results[0] && openWindow(results[0].spec)} label="Pesquisar" placeholder="Pesquisar programas e ficheiros" autoFocus />
+            <Field className="pc-start-find" value={words} onChange={setWords} onEnter={() => results[0] && openWindow(results[0].spec)} label="Pesquisar" placeholder="Pesquisar programas e ficheiros" autoFocus={!TOUCH} />
             {typed ? (
               <div className="pc-found pc-scroll">
                 <Bars />

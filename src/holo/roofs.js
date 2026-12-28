@@ -150,8 +150,8 @@ const spillFragment = /* glsl */ `
  * roofs: [{ ring, y, dir: [x, z], u: [min, max], v: [min, max], seed, high }], each with its own axes along its
  * longest wall. Returns the lamps, for whoever draws points of light: [[x, y, z], …].
  */
-export function buildRoofs({ roofs, rand, tools, lowPower }) {
-  const { show, material } = tools;
+export function buildRoofs({ roofs, rand, close, tools, lowPower }) {
+  const { show, material, ahead } = tools;
   const between = (a, b) => a + (b - a) * rand();
   const boxes = [];
   const drums = [];
@@ -173,6 +173,8 @@ export function buildRoofs({ roofs, rand, tools, lowPower }) {
         const [x, z] = place(u, v);
         const turn = [[dx, dz], [-dz, dx], [-dx, -dz], [dz, -dx]][quarter];
         const item = { at: [x, y + lift, z], size: [a, h, b], turn, kind: [kind, rand()] };
+        // (Farther off a pipe is thinner than a pixel: the weaker machines leave it out, its place taken all the same.)
+        if (ahead && kind === PIPE && !close([x, z])) return { ...item, u, v, left: true };
         boxes.push(item);
         spills.push({ at: [x, y, z], size: [a, 1.1, b], turn, kind: [0, 0] });
         return { ...item, u, v };
@@ -210,7 +212,7 @@ export function buildRoofs({ roofs, rand, tools, lowPower }) {
     if (high < 60) for (let i = Math.floor(between(0, Math.min(4, area / 160)) * few); i > 0; i--) put(LIGHT, between(1.8, 4.5), 0.5, between(1.4, 2.4), { quarter: q() });
     for (let i = Math.floor(Math.min(12, area / 45) * few); i > 0; i--) {
       const pipe = put(PIPE, 0.16, between(0.6, 1.4), 0.16, { tries: 2, near: 0.2 });
-      if (pipe && rand() < 0.5) drums.push({ at: [pipe.at[0], y + pipe.size[1], pipe.at[2]], size: [0.55, 0.35, 0.55], turn: [1, 0], kind: [PIPE, rand()] });
+      if (pipe && rand() < 0.5 && !pipe.left) drums.push({ at: [pipe.at[0], y + pipe.size[1], pipe.at[2]], size: [0.55, 0.35, 0.55], turn: [1, 0], kind: [PIPE, rand()] });
     }
   });
   const instanced = (base, list) => {
@@ -222,11 +224,15 @@ export function buildRoofs({ roofs, rand, tools, lowPower }) {
     return g;
   };
   const solid = material(plantVertex, plantFragment, {});
-  if (boxes.length) show(new THREE.Mesh(instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxes), solid), 10);
-  if (drums.length) show(new THREE.Mesh(instanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0), drums), solid), 10);
+  const parted = (mesh, list) => ahead?.split(mesh, i => {
+    const { at: [x, y, z], size: [a, h, b] } = list[i];
+    return [x, y, y + h, z, Math.hypot(a, b) / 2 + 0.5];
+  });
+  if (boxes.length) parted(show(new THREE.Mesh(instanced(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), boxes), solid), 10), boxes);
+  if (drums.length) parted(show(new THREE.Mesh(instanced(new THREE.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0), drums), solid), 10), drums);
   if (spills.length) {
     const laid = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
-    show(new THREE.Mesh(instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spills), material(spillVertex, spillFragment, laid)), -1.85);
+    parted(show(new THREE.Mesh(instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spills), material(spillVertex, spillFragment, laid)), -1.85), spills.map(s => ({ ...s, size: s.size.map(l => l + 6) })));
   }
   return { lamps, count: boxes.length + drums.length };
 }

@@ -1,7 +1,13 @@
 // Synthesized sounds (Web Audio, no files). The context only starts after a user gesture.
 let ctx = null;
 let master = null;
-let muted = localStorage.getItem('portfolio-muted') === '1';
+// (Storage may be shut to the page: it opens all the same.)
+let muted = false;
+try {
+  muted = localStorage.getItem('portfolio-muted') === '1';
+} catch {
+  // (With sound, then.)
+}
 const listeners = new Set();
 
 export const isMuted = () => muted;
@@ -13,7 +19,11 @@ export const onMuteChange = fn => {
 
 export function setMuted(value) {
   muted = value;
-  localStorage.setItem('portfolio-muted', value ? '1' : '0');
+  try {
+    localStorage.setItem('portfolio-muted', value ? '1' : '0');
+  } catch {
+    // (It lasts for this visit.)
+  }
   if (master) master.gain.setTargetAtTime(value ? 0 : 1, ctx.currentTime, 0.05);
   listeners.forEach(fn => fn(value));
 }

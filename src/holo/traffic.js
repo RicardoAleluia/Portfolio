@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { byTier, isHigh } from '../lib/tier';
+import { weld } from '../lib/weld';
 import { COMMON, EYE, G, OUT, random } from './cityglsl';
 import { buildNearCars } from './nearcars';
 import { AMBER, buildStreets, CYCLE } from './streets';
@@ -73,10 +75,18 @@ const bodyGeometry = kind => {
   // Wheels, standing a little out of the sides.
   const [back, front, radius] = WHEELS[kind];
   const out = shape[3][1] + 0.005;
+  // (Nobody but the telescope gets nearer to one than 280 m, and what that is turned on is another car altogether,
+  // nearcars.js: the weaker machines draw a wheel as a dark disc.)
+  const round = isHigh ? 10 : 6;
   [back, front].forEach(x => [-1, 1].forEach(s => {
-    for (let k = 0; k < 10; k++) {
-      const [t, u] = [(k / 10) * 6.28319, ((k + 1) / 10) * 6.28319];
+    for (let k = 0; k < round; k++) {
+      const [t, u] = [(k / round) * 6.28319, ((k + 1) / round) * 6.28319];
       const p = (r, w, y) => [x + Math.cos(w) * r, radius + Math.sin(w) * r, s * y];
+      if (!isHigh) {
+        const [a, b] = s > 0 ? [t, u] : [u, t];
+        tri(p(0, 0, out), p(radius, a, out), p(radius, b, out), 3);
+        continue;
+      }
       const face = [p(0, 0, out), p(radius * 0.62, t, out), p(radius * 0.62, u, out)];
       const tyre = [p(radius * 0.62, t, out), p(radius, t, out), p(radius, u, out), p(radius * 0.62, u, out)];
       const tread = [p(radius, t, out), p(radius, t, out - 0.2), p(radius, u, out - 0.2), p(radius, u, out)];
@@ -100,7 +110,7 @@ const bodyGeometry = kind => {
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
-  return g;
+  return isHigh ? g : weld(g);
 };
 
 const bodyVertex = /* glsl */ `
@@ -312,7 +322,7 @@ const glowFragment = /* glsl */ `
  * [{ x, z, dx, dz }]. Returns { update(dt, time), count, parked }.
  */
 export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
-  const { show, material, own, warm } = tools;
+  const { show, material, own, warm, ahead } = tools;
   const rand = random(811);
   const pick = big => {
     const r = rand();
@@ -389,7 +399,7 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
   }
 
   // --- Drawn: bodies near, lamps as far as the street goes ---
-  const NEAR = lowPower ? 360 : 640;
+  const NEAR = byTier(640, 560, 360);
   const still = KINDS.map(() => []);
   parked.forEach(p => {
     const kind = rand() < 0.54 ? SEDAN : rand() < 0.93 ? SUV : VAN;
@@ -405,6 +415,7 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
     const most = still[kind].length + moving;
     const base = bodyGeometry(kind);
     const g = new THREE.InstancedBufferGeometry();
+    if (ahead) g.index = base.index;
     ['position', 'normal', 'aPart'].forEach(n => g.setAttribute(n, base.attributes[n]));
     const [at, car] = [stream(Math.max(1, most), 4), stream(Math.max(1, most), 4)];
     still[kind].forEach((s, i) => (at.array.set(s.slice(0, 4), i * 4), car.array.set(s.slice(4), i * 4)));
@@ -413,7 +424,19 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
     g.instanceCount = 0;
     const mesh = show(new THREE.Mesh(g, material(bodyVertex, bodyFragment(kind), { side: THREE.DoubleSide })), 10.7);
     mesh.layers.set(5); // (not in the polished floor's reflection: too small to tell)
-    return { g, at, car, still: still[kind].length };
+    const set = { g, at, car, still: still[kind].length, spots: still[kind].map((_, i) => [at, i * 4]) };
+    if (!ahead) return set;
+    // (Those that are parked in sets of their own, by where they stand: they need no writing, and are only drawn when one
+    // looks there.)
+    const parkedOnes = new THREE.InstancedBufferGeometry();
+    parkedOnes.index = g.index;
+    ['position', 'normal', 'aPart'].forEach(n => parkedOnes.setAttribute(n, base.attributes[n]));
+    [['iAt', at], ['iCar', car]].forEach(([n, a]) => parkedOnes.setAttribute(n, new THREE.InstancedBufferAttribute(a.array.slice(0, still[kind].length * 4), 4).setUsage(THREE.DynamicDrawUsage)));
+    parkedOnes.instanceCount = still[kind].length;
+    const all = show(new THREE.Mesh(parkedOnes, mesh.material), 10.7);
+    all.layers.set(5);
+    ahead.split(all, i => [still[kind][i][0], G, G + 3.5, still[kind][i][1], 7]).forEach(({ ids, geometry }) => ids.forEach((id, k) => (set.spots[id] = [geometry.attributes.iAt, k * 4])));
+    return Object.assign(set, { still: 0 });
   });
   const parkedCount = still.reduce((s, l) => s + l.length, 0);
   const plane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -458,6 +481,14 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
     return d < view.far && (px * view.dir[0] + py * view.dir[1] + pz * view.dir[2]) / d > view.cos;
   };
   let sharp = false; // (some parked ones are out of the plain list)
+  // (Only what has been written goes to the card again, on the weaker machines.)
+  const send = (a, from, to) => {
+    a.needsUpdate = true;
+    if (isHigh) return;
+    a.clearUpdateRanges();
+    if (a.sent) a.addUpdateRange(from * a.itemSize, Math.max(1, to - from) * a.itemSize);
+    a.sent = true;
+  };
   const write = () => {
     if (view) close.begin();
     if (view || sharp) {
@@ -466,7 +497,9 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
         const set = sets[kind];
         list.forEach((s, i) => {
           const taken = view && seen(s[0], s[1]) && close.add(kind, ...s);
-          set.at.array[i * 4] = taken ? 1e6 : s[0];
+          const [at, k] = set.spots[i];
+          at.array[k] = taken ? 1e6 : s[0];
+          at.needsUpdate = true;
           if (taken) sharp = true;
         });
       });
@@ -498,11 +531,12 @@ export function buildTraffic({ runs, kerbs, front, middle, tools, lowPower }) {
     sparks.instanceCount = i;
     sets.forEach((s, kind) => {
       s.g.instanceCount = used[kind];
-      s.at.needsUpdate = s.car.needsUpdate = true;
+      send(s.at, 0, used[kind]);
+      send(s.car, 0, used[kind]);
     });
     pools.instanceCount = j;
-    Object.values(pool).forEach(a => (a.needsUpdate = true));
-    Object.values(spark).forEach(a => (a.needsUpdate = true));
+    Object.values(pool).forEach(a => send(a, parkedCount, j));
+    Object.values(spark).forEach(a => send(a, 0, i));
   };
   write();
   return {

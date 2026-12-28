@@ -33,6 +33,8 @@ import { unshareDepth } from './cityglsl';
 import { tvScreen } from './tv';
 import { buildWorkcell } from './workcell';
 import { buildWreck } from './wreck';
+import { byTier, isHigh, isLow, TOUCH } from '../lib/tier';
+import { weld } from '../lib/weld';
 
 // Ricardo's office: a high-tech workshop where every piece stands for a part of the portfolio.
 //   desk (three screens): the projects, what Ricardo studied, what they work with
@@ -56,9 +58,21 @@ const M = metres => metres / U;
 const MONO = "'JetBrains Mono', ui-monospace, monospace";
 const SANS = "'Space Grotesk', system-ui, sans-serif";
 
+const MIRRORED = 6; // (the layer of what the floor's mirror shows, on the weaker machines)
+// Light a picture for the screen was made of, from its colours.
+const UNDEVELOPED = `
+      vec3 undeveloped(vec3 c) {
+        c = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
+        vec3 a = 1.0 - 0.983729 * c, b = 0.0245786 - 0.4329510 * c;
+        return (sqrt(max(b * b + 4.0 * a * (0.000090537 + 0.238081 * c), 0.0)) - b) / (2.0 * a) * 0.6 / toneMappingExposure;
+      }`;
+// (What shows through and has two sides is drawn twice over, back and front, each with a shader of its own: once will do.)
+const once = root => root.traverse(o => o.material && [o.material].flat().forEach(m => m.transparent && m.side === THREE.DoubleSide && (m.forceSinglePass = true)));
+
 const itemOf = id => sections.flatMap(s => s.items ?? []).find(item => item.id === id);
 
-export function buildSetup({ lowPower = false } = {}) {
+export function buildSetup() {
+  const lowPower = isLow;
   const group = new THREE.Group();
   // What the telescope can tell by name: where it stands (metres from this building's face), how tall.
   const SWORD_SCALE = 1.35;
@@ -508,6 +522,10 @@ export function buildSetup({ lowPower = false } = {}) {
   const downlight = basic({ color: '#fff3df', toneMapped: false });
   const strips = basic({ color: '#eaf6ff', toneMapped: false });
   smart.userData.kind = 'glass';
+  // (Clear, it is all but unseen, and yet lit like the rest over half the picture. On the weaker machines it has the
+  // colour that comes to, until it is darkened.)
+  const still = basic({ color: '#232729', transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  still.userData.kind = 'glass';
   const wall = { group: null, half: 0, depth: 0, height: 0, obstacles: [], mirror: null, switches: [], glass: [], panes: [], rails: [], door: null, doorway: [0, 0], closed: null, half0: 0 };
   const rest = {};
   const lights = new THREE.Group();
@@ -536,12 +554,16 @@ export function buildSetup({ lowPower = false } = {}) {
   const breakables = buildBreakables({ wreck, desk, tv, tvSet, tvPanel, servers, core, cell, holo, rover, chair, sofa, remote, contact, plate: plate1, mark, telescope, olive, snake, bin, pinboard, clock: movement.root, portrait, spinners, areas: AREAS, lighting, now: () => clock });
 
   // The polished floor's mirror: blurred, stronger at a glancing look, broken up by the floor's own wear.
+  // (On the weaker machines a smaller picture, taken every other frame, without what is too small to tell in it; and
+  // taken as though for the screen, so that nothing needs a second shader of its own just for this. The mirror then
+  // undoes what the screen's colours went through: three's ACES curve, but for its two mixing matrices.)
+  const TAPS = byTier(30, 14, 14);
   const mirrorShader = {
     name: 'FloorMirror',
     uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tWear: { value: null }, uScan: { value: 0 }, uTop: { value: 0 } },
     vertexShader: `uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vWorld;
       void main() { vUv = textureMatrix * vec4(position, 1.0); vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tWear; uniform float uScan; uniform float uTop; varying vec4 vUv; varying vec3 vWorld;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform sampler2D tWear; uniform float uScan; uniform float uTop; varying vec4 vUv; varying vec3 vWorld;${isHigh ? '' : UNDEVELOPED}
       void main() {
         if (uTop - vWorld.y > uScan) discard;
         float there = smoothstep(0.0, 0.7, uScan - uTop + vWorld.y);
@@ -550,13 +572,13 @@ export function buildSetup({ lowPower = false } = {}) {
         float d = distance(cameraPosition, vWorld);
         vec2 r = vec2(0.0045, 0.0085) * (0.5 + wear) / (0.45 + d);
         vec3 sum = vec3(0.0);
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < ${TAPS}; i++) {
           float a = float(i) * 2.39996;
-          sum += min(texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 30.0) * r * 2.2).rgb, vec3(3.0));
+          sum += min(${isHigh ? '' : 'undeveloped'}(texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / ${TAPS}.0) * r * 2.2).rgb), vec3(3.0));
         }
         vec3 look = normalize(cameraPosition - vWorld);
         float f = 0.1 + 0.62 * pow(1.0 - max(look.y, 0.0), 3.0);
-        gl_FragColor = vec4(sum / 30.0 * f * (1.15 - wear * 0.6) * there, 1.0);
+        gl_FragColor = vec4(sum / ${TAPS}.0 * f * (1.15 - wear * 0.6) * there, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
@@ -598,7 +620,8 @@ export function buildSetup({ lowPower = false } = {}) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * W * 2, uv.getY(i) * F);
     floor.receiveShadow = true;
     if (!plainFloor) {
-      const mirror = new Reflector(new THREE.PlaneGeometry(W * 2, F), { textureWidth: 768, textureHeight: 432, clipBias: 0.002, shader: mirrorShader });
+      const mirror = new Reflector(new THREE.PlaneGeometry(W * 2, F), { textureWidth: byTier(768, 512, 512), textureHeight: byTier(432, 288, 288), multisample: isHigh ? 4 : 0, clipBias: 0.002, shader: mirrorShader });
+      if (!isHigh) mirror.getRenderTarget().texture.type = THREE.UnsignedByteType;
       Object.assign(mirror.material, { ...glowParams, toneMapped: true });
       // (Reflector copies the uniforms: these two are shared.)
       Object.assign(mirror.material.uniforms, { uScan: scanUniforms.uScan, uTop: scanUniforms.uTop });
@@ -614,16 +637,29 @@ export function buildSetup({ lowPower = false } = {}) {
       mirror.onBeforeRender = function (renderer, scene, camera) {
         // (Coming in: nothing stands on the floor yet, then every other picture of it will do.)
         if (scanned && (scanUniforms.uScan.value < -5 || (turn = !turn))) return;
+        if (!isHigh) {
+          if (!scanned && (turn = !turn)) return;
+          const picture = this.getRenderTarget();
+          if (!picture.isXRRenderTarget) {
+            // (Its colours told only once the card has made room for it, or the card would convert them as well.)
+            renderer.initRenderTarget(picture);
+            picture.isXRRenderTarget = true;
+            picture.texture.colorSpace = renderer.outputColorSpace;
+          }
+          this.getReflectionCamera(camera).layers.set(MIRRORED);
+          city.mirror(true);
+        }
         shared.copy(camera.projectionMatrix);
         unshareDepth(camera.projectionMatrix);
         const { visible } = city.root;
-        city.root.visible = seesOut(camera, true);
+        city.root.visible = seesOut(camera, true) && city.lit();
         // (Where everything is has just been worked out for the picture this one is part of.)
         const { matrixWorldAutoUpdate } = scene;
         scene.matrixWorldAutoUpdate = false;
         reflect.call(this, renderer, scene, camera);
         scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
         city.root.visible = visible;
+        city.mirror(false);
         camera.projectionMatrix.copy(shared);
       };
       G.add(mirror);
@@ -731,7 +767,10 @@ export function buildSetup({ lowPower = false } = {}) {
       for (let k = 0; k < boards; k++) put(block(pitch - 0.006, 0.028, length - 0.01, 0.003), mats.walnut, x0 + (k + 0.5) * pitch, -0.014, mid);
       // The rail: panes let into a metal shoe, on the room's grid, under a round handrail.
       const RAIL = 1.1;
-      const clear = std({ color: '#a9c2cc', metalness: 0, roughness: 0.04, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide });
+      const clear = isHigh
+        ? std({ color: '#a9c2cc', metalness: 0, roughness: 0.04, transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide })
+        : basic({ color: '#9eb0b4', transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+      if (!isHigh) clear.userData.kind = 'glass';
       const edge = std({ color: '#2c4441', metalness: 0, roughness: 0.3 });
       wall.rails = [];
       const run = (x, z, long, turned90) => {
@@ -783,6 +822,7 @@ export function buildSetup({ lowPower = false } = {}) {
       return g;
     });
     bakeGroup(S);
+    if (!isHigh) once(G);
     breakables.room({ panes: [...wall.panes, ...wall.rails], switches: wall.switches });
 
     // --- Everything in its place ---
@@ -880,7 +920,7 @@ export function buildSetup({ lowPower = false } = {}) {
     target('nucleo', () => (core.open ? 'Fechar o núcleo' : 'Núcleo\nVer como trabalho'), core.aim),
     // (Switched off there is no card to open: a click brings it back.)
     Object.defineProperty(target('lusora-marca', () => (mark.stop ? `${lusora.title}\nVer o que é` : 'Ligar o holograma'), mark.aim), 'card', { get: () => (mark.stop ? 'cartao-lusora' : undefined) }),
-    Object.assign(target('lusora-botao', () => `Holograma ${['desligado', 'pequeno', 'normal', 'grande', 'muito grande'][mark.stop]}\nClica ou usa a roda para mudar`, mark.dial.group), { turns: by => mark.turn(by) }),
+    Object.assign(target('lusora-botao', () => `Holograma ${['desligado', 'pequeno', 'normal', 'grande', 'muito grande'][mark.stop]}\n${TOUCH ? 'Toca para mudar' : 'Clica ou usa a roda para mudar'}`, mark.dial.group), { turns: by => mark.turn(by) }),
     ...AREAS.map((a, i) => Object.assign(target(a.id, `${a.title}\nVer o que faço`, niches[i]), { card: `cartao-${a.id}` })),
     ...[shelfDrawers, tvDrawers].flatMap(set => set.list.map(d => target(d.id, () => `${d.open ? 'Fechar' : 'Abrir'} a gaveta`, d.aim))),
     target('contactos', 'Ver os meus contactos', contact),
@@ -921,6 +961,7 @@ export function buildSetup({ lowPower = false } = {}) {
   });
   let aimed = null;
   let scanned = null;
+  let outThere = true; // (whether the city was in the last picture)
   const sounds = buildSoundscape({ core, cell, rover, servers, holo, mark, clock: movement.root, chair, drawers: [shelfDrawers, tvDrawers], wall, bin, tv });
   const traffic = { dt: 0, turn: 0 };
   // The entry: when each part of it begins and how long it takes (seconds).
@@ -932,6 +973,36 @@ export function buildSetup({ lowPower = false } = {}) {
   const waiting = [];
   // Screws, keys and hoses are too small to tell in the floor's mirror: it skips them.
   group.traverse(o => o.isInstancedMesh && o.layers.set(5));
+  if (!isHigh) once(group);
+  // For the weaker machines, once all of it stands: the same shapes told more briefly (weld.js), no shadow from what is
+  // smaller than a finger, and in the floor's mirror only what is big enough to be told in it.
+  const slim = async rest => {
+    const list = [];
+    const walk = o => {
+      if (o === city.root || o.userData.wreck) return;
+      if (o.geometry?.attributes.position && !o.isReflector) list.push(o);
+      o.children.forEach(walk);
+    };
+    walk(group);
+    const joined = new Set();
+    const size = new THREE.Vector3();
+    let since = performance.now();
+    for (const o of list) {
+      const g = o.geometry;
+      if (o.isMesh && !g.index && g.attributes.position.usage === THREE.StaticDrawUsage && weld(g).index) joined.add(g);
+      // (The sword takes things apart by their parts: a shape all of one piece is one.)
+      if (joined.has(g) && !o.isInstancedMesh) o.userData.parts ??= [[0, g.index.count]];
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const reach = (g.boundingSphere.radius * o.getWorldScale(size).x * U) / (group.getWorldScale(size).x || 1);
+      if (o.isMesh && !o.isInstancedMesh && reach < 0.03) o.castShadow = false;
+      if (o.layers.mask & 1 && reach > 0.055 && ![o.material].flat().some(m => m.userData.shade)) o.layers.enable(MIRRORED);
+      if (performance.now() - since > 8) (await rest(), (since = performance.now()));
+    }
+    let scene = group;
+    while (scene.parent) scene = scene.parent;
+    scene.traverse(o => o.isLight && o.layers.enable(MIRRORED));
+    city.root.children.forEach(o => o.layers.enable(MIRRORED));
+  };
   const eyeWorld = new THREE.Vector3();
   const visitor = new THREE.Vector3();
   const fromHere = new THREE.Vector3();
@@ -959,13 +1030,29 @@ export function buildSetup({ lowPower = false } = {}) {
     },
     // What is only seen later on: the cars, trees and window of the telescope, the insides of the arms.
     // (rest: called between one piece and the next, so that the page stays alive.)
+    // (The weaker machines do each of these when it is first asked for: the telescope's when one looks through it, the
+    // arms' insides when they are to come apart, what the sword needs when one goes to take it.)
     async load(renderer, camera, rest) {
       await city.load(renderer, camera);
-      for (const arm of cell.arms) while (!arm.prepare()) await rest();
-      await wreck.load(rest);
+      if (isHigh) {
+        for (const arm of cell.arms) while (!arm.prepare()) await rest();
+        await wreck.load(rest);
+      } else {
+        cell.warm = () => {
+          let scene = group;
+          while (scene.parent) scene = scene.parent;
+          cell.root.traverse(o => {
+            if (!o.isMesh || !o.castShadow || o.isInstancedMesh) return;
+            if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+            if (o.geometry.boundingSphere.radius < 0.03) o.castShadow = false;
+          });
+          return renderer.compileAsync(cell.root, camera, scene).catch(() => {});
+        };
+        await slim(rest);
+      }
       await holo.mirror({ room, things: [desk.root, servers.root, core.root, cell.root, holo.still, sofa, shelves, bin.root, telescope.root, olive.root], hung: [pinboard.root, front], shell: wall.group, robot: rover.root, chair: seat, half: wall.half * U, deep: wall.depth * U, high: wall.height * U, out: wall.rail, panel: P, rest });
       // (Not waited for: it goes on in the pauses, once one is inside.)
-      wreck.study(() => new Promise(done => (window.requestIdleCallback ? requestIdleCallback(done, { timeout: 400 }) : setTimeout(done, 30))));
+      if (isHigh) wreck.study(() => new Promise(done => (window.requestIdleCallback ? requestIdleCallback(done, { timeout: 400 }) : setTimeout(done, 30))));
     },
     targets,
     chair,
@@ -990,16 +1077,20 @@ export function buildSetup({ lowPower = false } = {}) {
     get ambient() {
       return 0.14 + 0.72 * lighting.level.ceiling;
     },
+    // What is only told from near, once the visitor is in (the weaker machines; warm(meshes): their shaders are ready).
+    refine: warm => movement.refine(warm),
     // Lighter to draw, for slower machines: no mirror in the floor.
     simplify(on = true) {
-      if (wall.mirror) wall.mirror.visible = !on;
+      if (wall.mirror) wall.mirror.visible = wall.mirror.userData.wanted = !on;
       plainFloor = lowPower || on;
     },
     // Draws what `camera` sees: the city only if there is a way out to it in the picture.
     draw(renderer, scene, camera) {
       camera.updateMatrixWorld();
-      city.root.visible = seesOut(camera);
+      city.root.visible = seesOut(camera) && city.lit();
+      if (city.root.visible) city.face(camera, room.worldToLocal(corner.setFromMatrixPosition(camera.matrixWorld)));
       renderer.render(scene, camera);
+      outThere = city.root.visible;
       city.root.visible = true;
     },
     // A plant to water (group's own units): where the water goes, and where to stand for it.
@@ -1013,13 +1104,13 @@ export function buildSetup({ lowPower = false } = {}) {
       return { soil: new THREE.Vector3(M(x + dx * plant.soil.r), M(y), M(z + dz * plant.soil.r)), stand: new THREE.Vector3(M(x + dx * far), M(Math.min(1.5, y + 0.78)), M(z + dz * far)), water: plant.water };
     },
     // What the crosshair is on (a target's id, or null).
-    // ray: the way it looks (the TV is told where on it).
-    aimAt(id, ray) {
+    // ray: the way it looks (the TV is told where on it). tapped: with a finger, which needs no remote.
+    aimAt(id, ray, tapped = false) {
       aimed = id;
       if (id !== 'tv') return tv.point(null, null, Boolean(held.comando));
       const [from, to] = [ray.at(0, new THREE.Vector3()), ray.at(1, new THREE.Vector3())].map(p => tvPanel.worldToLocal(p));
       const k = from.z / (from.z - to.z);
-      tv.point((from.x + (to.x - from.x) * k) / TV_W + 0.5, (from.y + (to.y - from.y) * k) / TV_H + 0.5, Boolean(held.comando));
+      tv.point((from.x + (to.x - from.x) * k) / TV_W + 0.5, (from.y + (to.y - from.y) * k) / TV_H + 0.5, tapped || Boolean(held.comando));
     },
     toggle(id, time = 0) {
       const done = this.work(id, time);
@@ -1074,7 +1165,7 @@ export function buildSetup({ lowPower = false } = {}) {
       look(yaw, pitch, field) {
         const { x, z } = telescope.root.position;
         // (The floor's mirror would go on drawing the whole city a second time, unseen.)
-        if (wall.mirror) wall.mirror.visible = !field;
+        if (wall.mirror) wall.mirror.visible = !field && (isHigh || wall.mirror.userData.wanted !== false);
         city.look(field ? { x: Math.max(x + 0.3, wall.rail + 0.12), y: telescope.pivot, z, yaw, pitch, field } : null);
       },
       // The map in the corner of its view (once the city is there).
@@ -1122,6 +1213,10 @@ export function buildSetup({ lowPower = false } = {}) {
       L.ceiling += (lighting.ceiling - L.ceiling) * k;
       dim += (opened.vidro - dim) * (1 - Math.exp(-dt * 2.2));
       smart.opacity = 0.05 + 0.91 * dim;
+      if (!isHigh && !scanned) {
+        const [worn, wear] = dim > 0.004 ? [still, smart] : [smart, still];
+        wall.panes.forEach(pane => pane.material === worn && (pane.material = wear));
+      }
       // (The pane runs at a steady pace, easing in and out.)
       slid = Math.min(1, Math.max(0, slid + (opened.varanda ? dt : -dt) / 1.3));
       if (wall.door) wall.door.position.z = (wall.doorway[0] + wall.doorway[1]) / 2 - P * slid * slid * (3 - 2 * slid);
@@ -1151,8 +1246,9 @@ export function buildSetup({ lowPower = false } = {}) {
       tvDrawers.update(dt);
       if (bin.update(dt)) sounds.landed();
       // (While the room is coming in, the traffic far below moves on every third picture.)
+      // (On the weaker machines always on every other, or third, and not at all while nobody can see it.)
       traffic.dt += dt;
-      if (!scanned || ++traffic.turn % 3 === 0) (city.update(traffic.dt, time), (traffic.dt = 0));
+      if (++traffic.turn % (scanned ? 3 : byTier(1, 2, 3)) === 0 && (isHigh || outThere)) (city.update(traffic.dt, time), (traffic.dt = 0));
       if (group.visible && breakables.roverGoes) rover.update(dt, time, world ? room.worldToLocal(visitor.copy(world)) : null, { x: chair.position.x * U, z: chair.position.z * U });
       desk.update();
       pinboard.update(L.ceiling);

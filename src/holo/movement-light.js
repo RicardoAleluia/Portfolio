@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHigh } from '../lib/tier';
 
 // How light falls on the skeleton clock (movement.js): what stands in front of what is worked out for each point, so its
 // wheels, bridges and hands throw soft shadows on one another as they turn; and its metal is grained, round and round,
@@ -47,10 +48,20 @@ const shadowOf = parts => {
   float open(vec3 p) { return reach(p, vec2(0.0), 0.75); }`;
 };
 
-/** uniforms + { on(material, finish), catcher(material, floor) }; `parts` may be filled in until the first picture is drawn. */
+/**
+ * uniforms + { on(material, finish), catcher(material, floor) }; `parts` may be filled in until the first picture is drawn.
+ * The heaviest shaders of the room, for its smallest thing: the weaker machines go in without them, and `refine(warm)`
+ * has them built and put on once the visitor is in (warm: draws nothing, resolves when the shaders of some meshes are ready).
+ */
 export function movementLight(parts, KEY) {
   const uniforms = { uClock: { value: new THREE.Matrix4() }, uSpin: { value: new THREE.Vector3() }, uHands: { value: new THREE.Vector2() } };
+  const waiting = [];
   const chain = (material, key, change) => {
+    if (isHigh) return alter(material, key, change);
+    waiting.push([material, key, change]);
+    return material;
+  };
+  const alter = (material, key, change) => {
     const before = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       before(shader, renderer);
@@ -82,6 +93,25 @@ export function movementLight(parts, KEY) {
   const world = d => `(viewMatrix * vec4(${n(d.z)}, ${n(d.y)}, ${n(-d.x)}, 0.0)).xyz`;
   return {
     uniforms,
+    async refine(root, warm) {
+      const changes = waiting.splice(0);
+      // (Built on stand-ins first: what is being looked at only changes once its new shader is there to be taken up.)
+      const trials = [];
+      changes.forEach(([material, key, change]) => {
+        const like = material.clone();
+        like.onBeforeCompile = material.onBeforeCompile;
+        alter(like, key, change);
+        root.traverse(o => {
+          if (o.material !== material) return;
+          const trial = new THREE.Mesh(o.geometry, like);
+          trial.receiveShadow = o.receiveShadow;
+          trials.push([trial, o]);
+        });
+      });
+      await warm(trials.map(([trial]) => trial));
+      changes.forEach(([material, key, change]) => (alter(material, key, change).needsUpdate = true));
+      trials.forEach(([, o]) => (o.visible = true));
+    },
     // finish: 'round' (turned on a lathe), 'waves' (broad stripes, as on a watch's bridges) or 'plain'.
     on: (material, finish) =>
       chain(material, finish, shader => {

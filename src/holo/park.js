@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { byTier } from '../lib/tier';
 import { buildFountain } from './fountain';
 import { buildNearTrees } from './neartrees';
 import { buildPits } from './pits';
@@ -494,11 +495,17 @@ export function buildPark({ plots, trees, woods, walkers = [], poles = [], leave
   const places = [];
   sets.forEach((list, far) => {
     if (!list.length) return;
-    const g = treeGeometry(rand, far ? 30 : 250);
+    const g = treeGeometry(rand, far ? 30 : byTier(250, 180, 90));
     const set = instanced(g, list.length, { iAt: [4, list.flatMap(t => t.at)], iKind: [4, list.flatMap(t => t.kind)] });
     set.setAttribute('aLeaf', g.attributes.aLeaf);
-    places.push({ list, at: set.attributes.iAt });
-    show(new THREE.Mesh(set, material(treeVertex, treeFragment, { side: THREE.DoubleSide }, { uLeaf: { value: leaf }, uGlow: { value: glow }, uPlot: { value: new THREE.Vector4(x0, z0, W, H) } })), 10.5);
+    const all = show(new THREE.Mesh(set, material(treeVertex, treeFragment, { side: THREE.DoubleSide }, { uLeaf: { value: leaf }, uGlow: { value: glow }, uPlot: { value: new THREE.Vector4(x0, z0, W, H) } })), 10.5);
+    if (!tools.ahead) {
+      places.push({ list, at: set.attributes.iAt });
+      return;
+    }
+    // (They are written to again, when the telescope puts others in their place.)
+    set.attributes.iAt.setUsage(THREE.DynamicDrawUsage);
+    tools.ahead.split(all, i => [list[i].at[0], G, G + list[i].kind[0] * 1.2, list[i].at[2], list[i].at[3] * 1.4]).forEach(({ ids, geometry }) => places.push({ list: ids.map(i => list[i]), at: geometry.attributes.iAt }));
   });
   // Each in its bed of earth: in the pavement a kerbed one, on grass a bare ring.
   {

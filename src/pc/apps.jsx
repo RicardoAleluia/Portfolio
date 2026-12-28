@@ -7,6 +7,7 @@ import { iconUrl } from './icons';
 import { setLook, WALLPAPERS } from './look';
 import { Bars } from './scroll';
 import { locale, t } from '../i18n';
+import { TOUCH } from '../lib/tier';
 
 // The computer's programs. Each is { name, icon, w, h, open(arg) → its first state, Body }. A Body is given `st`, its
 // state, and `set(patch)`: nothing is kept inside, since every strip of the curved screen draws its own copy of it.
@@ -96,7 +97,7 @@ const Explorer = {
               <span>Tamanho</span>
             </div>
             {found.map(n => (
-              <button key={n.id} type="button" className={`ex-row${n.id === st.picked ? ' is-on' : ''}`} onClick={() => set({ picked: n.id })} onDoubleClick={() => use(n)} onKeyDown={e => e.key === 'Enter' && use(n)}>
+              <button key={n.id} type="button" className={`ex-row${n.id === st.picked ? ' is-on' : ''}`} onClick={() => (TOUCH ? use(n) : set({ picked: n.id }))} onDoubleClick={() => use(n)} onKeyDown={e => e.key === 'Enter' && use(n)}>
                 <span>
                   <Icon name={n.icon} size={20} /> {n.name}
                 </span>

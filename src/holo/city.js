@@ -1,5 +1,8 @@
 import { RIVER } from './river.js';
 import * as THREE from 'three';
+import { byTier, isHigh } from '../lib/tier';
+import { handOver, weld } from '../lib/weld';
+import { buildAhead } from './ahead';
 import { ALTITUDE, COMMON, CONCRETE, DEEP, EYE, G, GRASS, GRAVEL, LAMPS, OUT, PAVING, PHOTOS, random, ROAD, TAR, WALK } from './cityglsl';
 import { buildNeighbour } from './neighbour';
 import { buildMoon } from './moon';
@@ -683,9 +686,18 @@ function faceTheBlank(solids, bytes) {
   return faces;
 }
 
+// For the weaker machines: the city is left out whole until its lights come up (see `lit`), so no pixel need ask for
+// itself, which lets the card skip what is hidden; and what the glass mirrors comes as a small picture, taken once and
+// kept (public/textures/city/around.webp: six sides, 256 across, as bright as AROUND where white).
+const AROUND = 1.6;
+const lighter = shader =>
+  shader.replace(/if \(uScan < 9\.0\) discard;/g, '').replace(/textureLod\(uAround, r, ([^)]*)\)\.rgb/g, `(textureLod(uAround, r, max(0.0, $1 - 1.0)).rgb * ${AROUND.toFixed(1)})`);
+
 export function buildCity({ front, middle, hole, lowPower = false }) {
   const root = new THREE.Group();
   const own = [];
+  // (Only what lies the way one looks is drawn: see ahead.js.)
+  const ahead = isHigh ? null : buildAhead({ front, middle, own });
   const none = { value: null };
   const uniforms = {
     uScan: cityUniforms.uScan,
@@ -702,6 +714,7 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
   const material = (vertexShader, fragmentShader, extra, more) => {
     // (Its place in the depth buffer: see DEEP. The sky has none, our own wall sees to its own.)
     const placed = /xyww|places itself/.test(vertexShader) ? vertexShader : vertexShader.replace(/}\s*$/, `${DEEP}}`);
+    if (!isHigh) fragmentShader = lighter(fragmentShader);
     const m = new THREE.ShaderMaterial({ uniforms: more ? { ...uniforms, ...more } : uniforms, vertexShader: placed, fragmentShader, ...extra });
     own.push(m);
     return m;
@@ -772,6 +785,7 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     const count = solidPoints.length;
     // (Near by, a flat roof has a real parapet; far ones are plain.)
     const NEAR = lowPower ? 500 : 1300;
+    const RAISED = byTier(Infinity, 900, 500); // (as far as parapets are made: farther off they are thinner than a pixel)
     let [V, N3] = [0, 0];
     for (let i = 0, o = 0; i < count; o += solidPoints[i++] * 2) {
       const rich = solidBytes[i * 9 + 1] || Math.hypot(solidShape[o] * Q, solidShape[o + 1] * Q) < NEAR + 300;
@@ -785,10 +799,15 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     const tint = new Uint8Array(V * 4);
     const index = new Uint32Array(N3);
     let [v, n] = [0, 0];
+    // (The corners of the room and the balcony.)
+    const stands = [-front, front + 2.7].flatMap(x => [0, middle * 2].map(z => [x, z]));
+    const lots = []; // (the stretch of the index that is each building's)
     const vertex = (x, y, z, nx, ny, nz, u, wide, base, top, k, t) => {
-      position.set([x, y, z], v * 3);
-      normal.set([nx * 127, ny * 127, nz * 127], v * 4);
-      wall.set([u * 50, wide * 50, base * 50, top * 50], v * 4);
+      // (Number by number: there are a million of these.)
+      const [p, q] = [v * 3, v * 4];
+      position[p] = x; position[p + 1] = y; position[p + 2] = z;
+      normal[q] = nx * 127; normal[q + 1] = ny * 127; normal[q + 2] = nz * 127;
+      wall[q] = u * 50; wall[q + 1] = wide * 50; wall[q + 2] = base * 50; wall[q + 3] = top * 50;
       kind.set(k, v * 4);
       tint.set(t, v * 4);
       return v++;
@@ -801,6 +820,8 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
       vertex(a[0], G + shown, a[1], ...N, 0, l, base, top, k, t);
       vertex(b[0], G + shown, b[1], ...N, l, l, base, top, k, t);
       vertex(b[0], G + base, b[1], ...N, l, l, base, top, k, t);
+      // (A wall that looks away from every place one may stand is never seen. The inside of a parapet has no height of its own.)
+      if (!isHigh && top > base && !stands.some(([x, z]) => (x - a[0]) * N[0] + (z - a[1]) * N[2] > 0)) return;
       index.set([p, p + 1, p + 2, p, p + 2, p + 3], n);
       n += 6;
     };
@@ -845,6 +866,7 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
       let k = [seed, style, busy, flood];
       const t = [red, green, blue, from];
       const eaves = top - roof;
+      const began = n;
       const c = ring.reduce((s, p) => [s[0] + p[0] / points, s[1] + p[1] / points], [0, 0]);
       const wide = Math.min(...[0, 1].map(d => Math.max(...ring.map(p => p[d])) - Math.min(...ring.map(p => p[d]))));
       const lip = shape || wide < (Math.hypot(c[0] - front, c[1] - middle) < 700 ? 2.6 : 7) || (style === 5 && wide < 7) ? 0 : 1.1;
@@ -929,7 +951,10 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
         const far = Math.hypot(c[0] - front, c[1] - middle);
         const rim = lip && far < NEAR ? inset(ring, 0.35) : null;
         const bed = rim && (inset(ring, 1.75) ?? null);
-        if (rim) {
+        if (rim && far > RAISED) {
+          cover(ring, top, 1);
+          if (bed && wide > 8) roofs.push({ ring: rim, y: G + top, dir: [dx, dz], u: [u0, Math.max(...across.map(p => p[0]))], v: [v0, Math.max(...across.map(p => p[1]))], high: top });
+        } else if (rim) {
           band(ring, rim, eaves + lip, 1, 1, true);
           rim.forEach((p, j) => side(p, rim[(j + 1) % points], eaves, eaves, eaves + lip, k, t));
           if (bed) band(rim, bed, top, 0, 1);
@@ -938,13 +963,19 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
         } else cover(ring, top, 1);
         if ((style === 1 || style === 4) && top > 17 && top < 125 && wide > 9 && far < 2300 && rand() < 0.5) tanks.push([c[0] + between(-0.2, 0.2) * wide, G + top, c[1] + between(-0.2, 0.2) * wide, between(0.85, 1.25)]);
       }
+      if (ahead && n > began) {
+        const [x0, x1, z0, z1] = [0, 1].flatMap(d => [Math.min(...ring.map(p => p[d])), Math.max(...ring.map(p => p[d]))]);
+        lots.push({ from: began, to: n, spot: [(x0 + x1) / 2, G + base, G + top + 1.2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2 + 1] });
+      }
       // (A warning light: on the highest part of a building only.)
       if (top > 190 && wide < 26 && rand() < 0.8 && !solids.some(s => s.top > top && Math.abs(s.ring[0][0] - c[0]) < 45 && Math.abs(s.ring[0][1] - c[1]) < 45)) beacons.push([c[0], G + top + 1, c[1]]);
     }
-    buildTower({ front, middle, hole, lowPower, tools: { show, material, own } });
+    buildTower({ front, middle, hole, lowPower, tools: { show, material, own, ahead } });
+    // (More room was set aside than was needed: only a copy lets go of the rest.)
+    const cut = (array, end) => (isHigh ? array.subarray(0, end) : array.slice(0, end));
     const towers = show(
       new THREE.Mesh(
-        buffer({ position: [3, position.subarray(0, v * 3)], normal: [4, normal.subarray(0, v * 4), true], aWall: [4, wall.subarray(0, v * 4)], aKind: [4, kind.subarray(0, v * 4), true], aTint: [4, tint.subarray(0, v * 4), true] }, index.subarray(0, n)),
+        buffer({ position: [3, cut(position, v * 3)], normal: [4, cut(normal, v * 4), true], aWall: [4, cut(wall, v * 4)], aKind: [4, cut(kind, v * 4), true], aTint: [4, cut(tint, v * 4), true] }, index.subarray(0, n)),
         material(towerVertex, towerFragment, { side: THREE.DoubleSide })
       ),
       10
@@ -952,16 +983,30 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     const tall = new THREE.Vector2();
     towers.onBeforeRender = (renderer, _, camera) => {
       const height = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(tall).y;
-      uniforms.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * height);
+      const pixel = 2 / (camera.projectionMatrix.elements[5] * height);
+      if (!isHigh && pixel === uniforms.uPixel.value) return;
+      uniforms.uPixel.value = pixel;
       towers.material.uniformsNeedUpdate = true;
     };
+    if (ahead) {
+      // (What stands higher than the office's floor: all that a mirror lying on it can show.)
+      const peaks = new THREE.BufferGeometry();
+      Object.entries(towers.geometry.attributes).forEach(([name, a]) => peaks.setAttribute(name, a));
+      peaks.setIndex(new THREE.BufferAttribute(Uint32Array.from(lots.filter(l => l.spot[2] > 0).flatMap(l => [...index.subarray(l.from, l.to)])), 1));
+      mirrored = show(new THREE.Mesh(peaks, towers.material), 10);
+      mirrored.onBeforeRender = towers.onBeforeRender;
+      mirrored.visible = false;
+      ahead.carve(towers, lots);
+    }
     if (tanks.length) {
       const tank = new THREE.LatheGeometry([[0, 1.9], [1.75, 1.9], [1.75, 5.4], [1.85, 5.45], [0, 6.9]].map(p => new THREE.Vector2(...p)), 14).toNonIndexed();
       const legs = [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]].map(([a, b]) => new THREE.BoxGeometry(0.16, 1.9, 0.16).translate(a, 0.95, b).toNonIndexed());
       const whole = [tank, ...legs];
       const g = new THREE.BufferGeometry();
       ['position', 'normal'].forEach(name => g.setAttribute(name, new THREE.Float32BufferAttribute(whole.flatMap(w => [...w.attributes[name].array]), 3)));
-      show(new THREE.Mesh(instanced(g, tanks.length, { iAt: [4, tanks.flat()], iSeed: [1, tanks.map(() => rand())] }), material(tankVertex, tankFragment, { side: THREE.DoubleSide })), 10);
+      if (ahead) weld(g);
+      const all = show(new THREE.Mesh(instanced(g, tanks.length, { iAt: [4, tanks.flat()], iSeed: [1, tanks.map(() => rand())] }), material(tankVertex, tankFragment, { side: THREE.DoubleSide })), 10);
+      ahead?.split(all, i => [tanks[i][0], tanks[i][1], tanks[i][1] + 9, tanks[i][2], 3]);
     }
 
     // --- Ground, parks, streets ---
@@ -1168,9 +1213,9 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     };
     // (None stands in the road.)
     green.trees = green.trees.filter(t => !tar(...t));
-    const { standing: trees, look: lookAtTrees, load: loadTrees, ...planted } = buildPark({ ...green, tar, towards, lawns, walkers, poles, leaves, front, middle, lowPower, tools: { show, material, instanced, own, point, warm } });
+    const { standing: trees, look: lookAtTrees, load: loadTrees, ...planted } = buildPark({ ...green, tar, towards, lawns, walkers, poles, leaves, front, middle, lowPower, tools: { show, material, instanced, own, point, warm, ahead } });
     glades.forEach(([x, z]) => point(x, G + 4, z, [1.4, 1.1, 0.75], 1.8));
-    buildRoofs({ roofs, rand, lowPower, tools: { show, material } }).lamps.forEach(l => point(...l, [1.5, 1.08, 0.62], 0.9));
+    buildRoofs({ roofs, rand, lowPower, close: ([x, z]) => Math.hypot(x - front, z - middle) < 420, tools: { show, material, ahead } }).lamps.forEach(l => point(...l, [1.5, 1.08, 0.62], 0.9));
     beacons.forEach((b, i) => point(...b, [2.2, 0.07, 0.035], 1.3, undefined, [0, 0.1 + ((i * 0.37) % 0.9)]));
     for (let i = 0; i < map.lights.length; i += 2 * few) {
       const c = rand();
@@ -1183,11 +1228,35 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     };
     plan = buildPlan({ solids, streets: pieces, parks: [...lawns, ...green.plots.slice(0, 1).map(p => p.ring)], land: { data: map.mask, size: H, x: mx + front, z: mz + middle, reach }, ground: G });
     park = { standing: trees, look: lookAtTrees, load: loadTrees };
-    traffic = buildTraffic({ runs, kerbs, front, middle, lowPower, tools: { show, material, own, warm } });
+    traffic = buildTraffic({ runs, kerbs, front, middle, lowPower, tools: { show, material, own, warm, ahead } });
+    if (ahead) settle();
     return { buildings: count, vertices: v, points: points.aMore.length / 2, cars: traffic.count, parked: traffic.parked, tanks: tanks.length, ...planted };
   };
 
   let gone = false;
+  // (For the weaker machines.) What a mirror on the floor shows of the city, drawn for it alone; and all the rest in a
+  // group of its own, so that it can be left out of there. What doesn't move is given up by the page once the card has it.
+  let mirrored = null;
+  const rest = new THREE.Group();
+  const heavens = new Set(root.children);
+  const settle = () => {
+    root.children.filter(o => !heavens.has(o) && o !== mirrored).forEach(o => rest.add(o));
+    root.add(rest);
+    // (three puts things in order by where they are, and only asks once they have been sent. All are measured first:
+    // some share their corners.)
+    const drawn = [];
+    root.traverse(o => o.geometry && drawn.push(o));
+    const known = new Map(); // (the towers all share one list of corners: measured once)
+    drawn.forEach(o => {
+      const it = o.isInstancedMesh ? o : o.geometry;
+      if (it.boundingSphere) return;
+      const corners = o.isInstancedMesh ? null : it.attributes.position;
+      if (known.has(corners)) return (it.boundingSphere = known.get(corners).clone());
+      it.computeBoundingSphere();
+      if (corners) known.set(corners, it.boundingSphere);
+    });
+    rest.traverse(o => o.geometry && !Object.values(o.geometry.attributes).some(a => a.usage === THREE.DynamicDrawUsage) && handOver(o.geometry));
+  };
   let traffic = null;
   let plan = null;
   let park = null;
@@ -1204,14 +1273,15 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     photos.magFilter = THREE.LinearFilter;
     photos.minFilter = THREE.LinearMipmapLinearFilter;
     photos.generateMipmaps = true;
-    photos.anisotropy = 8;
+    photos.anisotropy = byTier(8, 4, 2);
+    if (!isHigh) photos.onUpdate = () => (photos.image.data = null);
     photos.needsUpdate = true;
     own.push(photos);
     return { value: photos };
   });
   const surfaces = Promise.all([
     layered(PHOTOS.map(name => `${name}.jpg`), lowPower ? 256 : 512),
-    layered(Object.keys(WALLS).map(name => `wall-${name}.webp`), lowPower ? 512 : 1024)
+    layered(Object.keys(WALLS).map(name => `wall-${name}.webp`), byTier(1024, 512, 256))
   ]).then(([uPhoto, uWall]) => Object.assign(uniforms, { uPhoto, uWall }));
   const ready = Promise.all([fetch('/city/manhattan.bin').then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`city: ${r.status}`)))), surfaces, new THREE.ImageLoader().loadAsync('/textures/city/leaves.webp')]).then(([file, , leaves]) => (gone ? null : build(file, leaves)));
 
@@ -1226,10 +1296,21 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
       park?.look(view);
     },
     // All that is only seen through the telescope, fetched and made ready beforehand.
+    // (On the weaker machines not beforehand, but when the telescope is first used: `look` asks for them.)
     load(renderer, eye) {
       drawer = { renderer, eye };
+      if (!isHigh) return Promise.resolve();
       return Promise.all([neighbour.load(), moon.load(), traffic?.load(), park?.load()]);
     },
+    // (For the weaker machines.) What `camera` is about to see from `eye` (metres; null: all there is), and whether
+    // that is the floor's mirror.
+    face: (camera, eye) => ahead?.face(camera, eye),
+    mirror(on) {
+      if (!ahead) return;
+      rest.visible = !on;
+      if (mirrored) mirrored.visible = on;
+    },
+    lit: () => isHigh || uniforms.uScan.value >= 9,
     traffic: () => traffic,
     trees: () => park.standing,
     // The map of it all (plan.js), once it has been read.
@@ -1238,7 +1319,24 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
       traffic?.update(dt, time);
     },
     async prepare(renderer, rest) {
-      if (gone || uniforms.uMirror.value || lowPower) return;
+      if (gone || uniforms.uMirror.value) return;
+      if (!isHigh) {
+        const strip = await new THREE.ImageLoader().loadAsync('/textures/city/around.webp').catch(() => null);
+        if (!strip || gone) return;
+        const S = strip.height;
+        const around = new THREE.CubeTexture(Array.from({ length: 6 }, (_, i) => {
+          const face = document.createElement('canvas');
+          face.width = face.height = S;
+          face.getContext('2d').drawImage(strip, i * S, 0, S, S, 0, 0, S, S);
+          return face;
+        }));
+        Object.assign(around, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, needsUpdate: true });
+        own.push(around);
+        renderer.initTexture(around);
+        uniforms.uAround.value = around;
+        uniforms.uMirror.value = 1;
+        return;
+      }
       const target = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
       own.push(target);
       const scene = new THREE.Scene();
