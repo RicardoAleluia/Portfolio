@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { onLang } from '../i18n';
+import { lang, onLang, verbatim } from '../i18n';
 
 // The entrance title. Two holographic beams shoot out of projectors on the left and right walls,
 // meet in the middle with a flash, and from there their heads run back out, writing
 // "PORTFOLIO" and the name between them. The beams then dim to a shimmer, ENTRAR is written below in
 // the same light (the page lays its real button over it), and all of it hangs in the air until that
-// is pressed (vanish), when it flickers out.
+// is pressed (vanish), when it flickers out. Under ENTRAR, the two languages with their flags, written and taken away with it.
 
 const HOLO = new THREE.Color('#5fd4ff');
 const NAME = 'Ricardo Miguel Brás Aleluia';
@@ -63,6 +63,95 @@ const paintEnter = canvas => {
       g.lineTo(x - side * h * 0.16, h * 0.84);
       g.stroke();
     });
+  });
+};
+
+// The two flags, 60 × 40, in their own colours (a little brighter than on cloth: they are light).
+const FLAGS = {
+  pt(g) {
+    g.fillStyle = '#0a9150';
+    g.fillRect(0, 0, 24, 40);
+    g.fillStyle = '#ee2f24';
+    g.fillRect(24, 0, 36, 40);
+    g.strokeStyle = '#ffe92e';
+    g.lineWidth = 1.5;
+    [[9.3, 9.3], [9.3, 3.2], [3.6, 9.3]].forEach(([rx, ry]) => {
+      g.beginPath();
+      g.ellipse(24, 20, rx, ry, 0, 0, Math.PI * 2);
+      g.stroke();
+    });
+    g.stroke(new Path2D('M17.4 13.4c4 2.7 9.2 2.7 13.2 0M17.4 26.6c4-2.7 9.2-2.7 13.2 0'));
+    const shield = new Path2D('M18.6 14.2h10.8v7.200a5.4 5.4 0 0 1-10.8 0z');
+    g.fillStyle = '#ee2f24';
+    g.fill(shield);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 0.7;
+    g.stroke(shield);
+    g.fillStyle = '#ffffff';
+    g.fill(new Path2D('M20.5 16h7v5.300a3.5 3.5 0 0 1-7 0z'));
+    g.fillStyle = '#1450d2';
+    [[23.2, 16.7], [21, 19.2], [23.2, 19.2], [25.4, 19.2], [23.2, 21.7]].forEach(([x, y]) => g.fillRect(x, y, 1.6, 2));
+  },
+  en(g) {
+    const [blue, white, red] = ['#1540b4', '#f4fbff', '#ee2440'];
+    const line = (path, colour, width) => {
+      g.strokeStyle = colour;
+      g.lineWidth = width;
+      g.stroke(new Path2D(path));
+    };
+    g.fillStyle = blue;
+    g.fillRect(0, 0, 60, 40);
+    line('M0 0 60 40M60 0 0 40', white, 8);
+    g.save();
+    g.clip(new Path2D('M30 20h30v20zM30 20v20H0zM30 20H0V0zM30 20V0h30z'));
+    line('M0 0 60 40M60 0 0 40', red, 5.4);
+    g.restore();
+    line('M30 0v40M0 20h60', white, 13.3);
+    line('M30 0v40M0 20h60', red, 8);
+  }
+};
+
+// A language: its flag, its name and, if it is the one chosen, brackets as ENTRAR has; 5:1.
+const LANGUAGES = [['pt', 'PORTUGUÊS'], ['en', 'ENGLISH']];
+const paintLanguage = (canvas, [id, name]) => {
+  const g = canvas.getContext('2d');
+  const { width: w, height: h } = canvas;
+  g.clearRect(0, 0, w, h);
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  g.fillStyle = g.strokeStyle = '#b2ebff';
+  g.shadowColor = 'rgba(40, 165, 255, 0.95)';
+  g.font = `700 ${Math.round(h * 0.3)}px "Space Grotesk", system-ui, sans-serif`;
+  g.letterSpacing = `${Math.round(h * 0.075)}px`;
+  g.lineWidth = h * 0.018;
+  verbatim(() => {
+    const [flag, gap] = [h * 0.6, h * 0.2];
+    const x = (w - flag - gap - g.measureText(name).width + h * 0.075) / 2;
+    [0.1, 0.035].forEach(glow => {
+      g.shadowBlur = h * glow;
+      g.fillText(name, x + flag + gap, h * 0.52);
+      if (lang() !== id) return;
+      [-1, 1].forEach(side => {
+        const at = w / 2 + side * w * 0.45;
+        g.beginPath();
+        g.moveTo(at - side * h * 0.12, h * 0.14);
+        g.lineTo(at, h * 0.14);
+        g.lineTo(at, h * 0.86);
+        g.lineTo(at - side * h * 0.12, h * 0.86);
+        g.stroke();
+      });
+    });
+    g.shadowBlur = h * 0.12;
+    g.fillRect(x, h * 0.3, flag, h * 0.4);
+    g.shadowBlur = 0;
+    g.save();
+    g.translate(x, h * 0.3);
+    g.scale(flag / 60, (h * 0.4) / 40);
+    g.beginPath();
+    g.rect(0, 0, 60, 40);
+    g.clip();
+    FLAGS[id](g);
+    g.restore();
   });
 };
 
@@ -147,6 +236,7 @@ const MEET = 1.4; // they meet: flash
 const WRITE = [1.6, 3.6]; // their heads run back out, writing
 const SETTLE = [3.6, 4.6]; // the beams dim
 const ENTER = [3.2, 4.1]; // ENTRAR is written
+const CHOICE = [3.5, 4.4]; // and the languages
 
 export function buildTitleBeams() {
   const group = new THREE.Group();
@@ -164,16 +254,30 @@ export function buildTitleBeams() {
   const enterMap = new THREE.CanvasTexture(enterCanvas);
   enterMap.colorSpace = THREE.SRGBColorSpace;
   enterMap.anisotropy = 4;
+  const choices = LANGUAGES.map(which => {
+    const page = document.createElement('canvas');
+    page.width = 1280;
+    page.height = 256;
+    const paint = () => paintLanguage(page, which);
+    paint();
+    // (Its colours go to the screen as they are.)
+    const picture = new THREE.CanvasTexture(page);
+    picture.anisotropy = 4;
+    return { id: which[0], paint, picture, hover: 0 };
+  });
+  const paintChoices = () => choices.forEach(({ paint, picture }) => (paint(), (picture.needsUpdate = true)));
   // Redraw once the fonts are in.
   document.fonts?.ready.then(() => {
     paintTitle(canvas);
     paintEnter(enterCanvas);
     map.needsUpdate = enterMap.needsUpdate = true;
+    paintChoices();
   });
 
   onLang(() => {
     paintEnter(enterCanvas);
     enterMap.needsUpdate = true;
+    paintChoices();
   });
 
   // Pure light: added to what is there, leaving the canvas's alpha alone (it lies over the room).
@@ -203,6 +307,13 @@ export function buildTitleBeams() {
   enter.renderOrder = 10;
   group.add(enter);
   let enterHover = 0;
+  const strip = new THREE.PlaneGeometry(1, 0.2);
+  choices.forEach(choice => {
+    choice.material = wordsMaterial(choice.picture, 130);
+    choice.mesh = new THREE.Mesh(strip, choice.material);
+    choice.mesh.renderOrder = 10;
+    group.add(choice.mesh);
+  });
 
   const beamMaterial = core =>
     new THREE.ShaderMaterial({
@@ -261,8 +372,9 @@ export function buildTitleBeams() {
 
   // `t`: seconds since the title started (negative: not yet); `aspect`: the room's width (the walls
   // are at ±aspect/2); `depth`: how far into the room the words hang (world z); `out`: 0..1 as
-  // ENTRAR takes it away; `hover`: the pointer (or the keyboard's focus) is on ENTRAR.
-  const update = ({ t, time, aspect, depth = -0.55, out = 0, reduce = false, hover = false }) => {
+  // ENTRAR takes it away; `hover`: the pointer (or the keyboard's focus) is on ENTRAR;
+  // `over`: the same of each language.
+  const update = ({ t, time, aspect, depth = -0.55, out = 0, reduce = false, hover = false, over = [] }) => {
     group.visible = t >= 0 && out < 1;
     if (!group.visible) return;
     if (reduce) t = 99;
@@ -291,6 +403,18 @@ export function buildTitleBeams() {
     enterMaterial.uniforms.uReveal.value = Math.max(0, smooth(ENTER[0], ENTER[1], t) * 1.02 - out * 1.02);
     enterMaterial.uniforms.uTime.value = time;
     enterMaterial.uniforms.uOpacity.value = fade * (1.15 + 0.15 * Math.sin(time * 2.6) + 1.1 * enterHover);
+
+    // The languages, side by side under it: the one chosen brighter.
+    const each = Math.min(width * 0.37, 0.4);
+    choices.forEach((choice, i) => {
+      choice.hover += ((over[i] ? 1 : 0) - choice.hover) * 0.18;
+      choice.mesh.scale.set(each, each, 1);
+      choice.mesh.position.set((i - 0.5) * each * 1.04, enter.position.y - Math.min(width * 0.46, 0.5) / 8 - each * 0.1 - 0.018, z);
+      const { uReveal, uTime, uOpacity } = choice.material.uniforms;
+      uReveal.value = Math.max(0, smooth(CHOICE[0], CHOICE[1], t) * 1.02 - out * 1.02);
+      uTime.value = time + i * 3.7;
+      uOpacity.value = fade * ((choice.id === lang() ? 1.1 : 0.55) + 0.08 * Math.sin(time * 2.6 + i) + 0.5 * choice.hover);
+    });
 
     // Where the heads are: from the walls to the middle, then back out along the words.
     const reach = (width / 2) * write;
@@ -327,11 +451,12 @@ export function buildTitleBeams() {
       o.geometry?.dispose();
       if (o.material && o.material !== textMaterial && o.material !== enterMaterial) o.material.dispose();
     });
+    choices.forEach(({ picture }) => picture.dispose());
     [textMaterial, enterMaterial, fanMaterial, coreMaterial].forEach(m => m.dispose());
     map.dispose();
     enterMap.dispose();
     glow.dispose();
   };
 
-  return { group, enter, update, dispose };
+  return { group, enter, choices: choices.map(c => c.mesh), update, dispose };
 }

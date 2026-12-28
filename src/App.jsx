@@ -18,6 +18,7 @@ import { runCommand } from './commands';
 import * as audio from './lib/audio';
 import { loadSounds, play, startSounds } from './holo/sounds';
 import { lisbonHour } from './lib/time';
+import { releaseMouse, takeMouse } from './lib/mouse';
 import { useLang } from './i18n';
 import Languages from './Languages';
 
@@ -79,6 +80,7 @@ function Experience() {
   const controlRef = useRef(null);
   const terminalRef = useRef(null);
   const enterRef = useRef(null);
+  const languagesRef = useRef(null);
   const labelsRef = useRef(new Map());
   const alertTimer = useRef(0);
 
@@ -290,7 +292,7 @@ function Experience() {
     setDesktop(false);
     controlRef.current?.unfocus?.();
     // (In answer to a click or a key: the mouse turns the view again.)
-    document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+    takeMouse();
   }, []);
   const onSetupClick = useCallback((id, info, view) => {
     // A click on nothing while seated: get up.
@@ -324,7 +326,7 @@ function Experience() {
       return;
     }
     // (Once this click is over: let go in the middle of it, the mouse would be taken again by the same click.)
-    window.setTimeout(() => document.exitPointerLock?.(), 0);
+    window.setTimeout(releaseMouse, 0);
     showScreen(id, info);
   }, [showScreen]);
   // The room and all that stands in it is there: only now can it be walked.
@@ -338,7 +340,7 @@ function Experience() {
     // Only now does the page take the mouse and the whole screen: while it loads, both are the visitor's.
     // (The mouse first: asking for the screen uses up the click.)
     const page = document.documentElement;
-    page.requestPointerLock?.()?.catch?.(() => {});
+    takeMouse();
     if (!document.fullscreenElement) page.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
     setStarted(true);
     controlRef.current?.wake();
@@ -490,7 +492,7 @@ function Experience() {
   // (Back in the room the mouse turns the view again at once, with no click needed.)
   const closeModal = useCallback(() => {
     setOpenItem(null);
-    if (started) document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+    if (started) takeMouse();
   }, [started]);
 
   return (
@@ -539,6 +541,7 @@ function Experience() {
           <HoloScene
             viewRef={viewRef}
             enterRef={enterRef}
+            languagesRef={languagesRef}
             labelsRef={labelsRef}
             items={SHOWCASE}
             hoverId={hoverId}
@@ -641,7 +644,7 @@ function Experience() {
         <button ref={enterRef} type="button" className="enter-btn" data-ui aria-label="Entrar" onClick={enter} />
       )}
       {/* (HoloScene keeps them under that button.) */}
-      {entered && robotReady && !formed && <Languages gone={started} />}
+      {entered && robotReady && !formed && <Languages ref={languagesRef} gone={started} />}
       {screen && <ScreenNav at={screen} onGo={showScreen} onBack={leaveScreens} touch={(...how) => setupRef.current?.touch?.(screen, ...how)} />}
       {scope && <Eyepiece view={scope} planRef={planRef} />}
       {started && !screen && !scope && (

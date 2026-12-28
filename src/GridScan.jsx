@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ceilingLift, handover, LANDINGS, openness, UNFOLD_TIME } from './lib/unfold';
 import './GridScan.css';
+import { takeMouse } from './lib/mouse';
 import { focusDistance } from './holo/pcView';
 import { roomObstacles } from './holo/obstacles';
 import { roomLights } from './holo/roomLights';
@@ -1273,7 +1274,7 @@ export const GridScan = ({
       // In the real room a click captures the mouse: from then on it turns the view.
       if (s.walkable) {
         if (event.button === 0 && !document.pointerLockElement && !event.target.closest?.('[data-ui]')) {
-          document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+          takeMouse();
         }
         return;
       }

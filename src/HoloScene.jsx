@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { subscribe } from './lib/loop';
+import { releaseMouse, takeMouse } from './lib/mouse';
 import { buildPad, COLORS, FLOOR, makeMaterials, solidify } from './holo/materials';
 import { forgetShapes } from './holo/kit';
 import { buildSetup } from './holo/office';
@@ -958,11 +959,11 @@ export default function HoloScene(props) {
     // the mouse is taken again as soon as the browser allows it: it refuses for a second after Esc, and then
     // may want a key or a click first.
     let stopTaking = null;
-    const takeMouse = () => {
+    const takeBack = () => {
       stopTaking?.();
       const take = event => {
         if (document.pointerLockElement) stopTaking?.();
-        else if (event?.key !== 'Escape' && !event?.target?.closest?.('[data-ui]')) document.documentElement.requestPointerLock?.()?.catch?.(() => {});
+        else if (event?.key !== 'Escape' && !event?.target?.closest?.('[data-ui]')) takeMouse();
       };
       const timers = [1300, 1900].map(ms => window.setTimeout(take, ms));
       window.addEventListener('keydown', take);
@@ -979,7 +980,7 @@ export default function HoloScene(props) {
         stopTaking?.();
         return;
       }
-      if (state.scope || state.board) takeMouse();
+      if (state.scope || state.board) takeBack();
       if (state.board && performance.now() - (state.board.away ?? -1e9) < 2500) state.board.away = null;
       else leaveBoard();
       leaveScope();
@@ -1362,7 +1363,7 @@ export default function HoloScene(props) {
             p.onSword?.(true);
           } else if (target?.item) {
             // It stands for a part of the portfolio: open it.
-            window.setTimeout(() => document.exitPointerLock?.(), 0);
+            window.setTimeout(releaseMouse, 0);
             p.onOpenItem?.(target.item);
           } else if (target?.id === 'telescopio') {
             lookThrough();
@@ -1702,7 +1703,7 @@ export default function HoloScene(props) {
       mood.pad *= 1 - clamp01((vanishT - 0.4) / 0.3);
       if (vanishT >= 1) robot.root.visible = reflection.root.visible = false;
       // The title hangs where the guide used to stand, at the same depth.
-      title.update({ t: t - 0.2, time, aspect, depth: -Math.min(camZ + dolly + ROBOT_DEPTH, roomDepth - 0.3), out: clamp01(vanishT / 0.7), reduce, hover: Boolean(p.enterRef?.current?.matches(':hover, :focus-visible')) });
+      title.update({ t: t - 0.2, time, aspect, depth: -Math.min(camZ + dolly + ROBOT_DEPTH, roomDepth - 0.3), out: clamp01(vanishT / 0.7), reduce, hover: Boolean(p.enterRef?.current?.matches(':hover, :focus-visible')), over: [...(p.languagesRef?.current?.children ?? [])].map(b => b.matches(':hover, :focus-visible')) });
 
       // The room scans in first, then what stands in it.
       if (p.vanish) {
@@ -2012,19 +2013,19 @@ export default function HoloScene(props) {
       else renderer.render(scene, camera);
 
       // The page's ENTRAR button lies exactly over the one written in light.
-      const enterButton = p.enterRef?.current;
-      if (enterButton) {
-        title.enter.localToWorld(tmp.set(-0.5, 0.125, 0)).project(camera);
+      // (And those of the languages.)
+      const cover = (button, words, half) => {
+        if (!button) return;
+        words.localToWorld(tmp.set(-0.5, half, 0)).project(camera);
         const left = (tmp.x * 0.5 + 0.5) * size.width;
         const top = (0.5 - tmp.y * 0.5) * size.height;
-        title.enter.localToWorld(tmp.set(0.5, -0.125, 0)).project(camera);
-        enterButton.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
-        enterButton.style.width = `${((tmp.x * 0.5 + 0.5) * size.width - left).toFixed(1)}px`;
-        const bottom = (0.5 - tmp.y * 0.5) * size.height;
-        enterButton.style.height = `${(bottom - top).toFixed(1)}px`;
-        // And under it the languages.
-        document.querySelector('.languages')?.style.setProperty('top', `${bottom.toFixed(1)}px`);
-      }
+        words.localToWorld(tmp.set(0.5, -half, 0)).project(camera);
+        button.style.transform = `translate(${left.toFixed(1)}px, ${top.toFixed(1)}px)`;
+        button.style.width = `${((tmp.x * 0.5 + 0.5) * size.width - left).toFixed(1)}px`;
+        button.style.height = `${((0.5 - tmp.y * 0.5) * size.height - top).toFixed(1)}px`;
+      };
+      cover(p.enterRef?.current, title.enter, 0.125);
+      title.choices.forEach((words, i) => cover(p.languagesRef?.current?.children[i], words, 0.1));
       if (!state.spoke && t > done + 0.2) {
         state.spoke = true;
         p.onReady?.();
