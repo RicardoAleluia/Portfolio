@@ -149,7 +149,8 @@ const drafts = (g, w, h) => {
   g.save();
   g.translate(w, 0);
   g.scale(-1, 1);
-  g.drawImage(g.canvas, 0, 0, page, h, 0, 0, page, h);
+  const k = g.canvas.width / w; // (it may be on a smaller sheet)
+  g.drawImage(g.canvas, 0, 0, page * k, h * k, 0, 0, page, h);
   g.restore();
   g.globalAlpha = 1;
 };

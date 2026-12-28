@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { isHigh } from '../lib/tier';
+import { weld } from '../lib/weld';
 import { ALTITUDE, COMMON, DEEP, EYE, OUT } from './cityglsl';
 
 // The outside of our own tower, seen from the balcony: limestone piers with stepped edges, bronze panels
@@ -153,11 +155,11 @@ const glassVertex = wallVertex.replace('varying vec3 vP;', 'flat varying vec3 vC
 
 /** front: x of its face; middle: z of its middle; hole: { z0, z1, top }, the office's opening. */
 export function buildTower({ front, middle, hole, tools, lowPower }) {
-  const { show, material, own } = tools;
+  const { show, material, own, ahead } = tools;
   const stone = new THREE.TextureLoader().load('/textures/city/stone.jpg');
   stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
   stone.colorSpace = THREE.SRGBColorSpace;
-  stone.anisotropy = 16;
+  stone.anisotropy = isHigh ? 16 : 8;
   own.push(stone);
   const uniforms = { uStone: { value: stone }, uFace: { value: front + 0.17 }, uPorch: { value: new THREE.Vector4(front + 0.62, hole.top - 0.35, hole.z0 + 0.7, hole.z1 - 0.7) } };
 
@@ -249,6 +251,11 @@ export function buildTower({ front, middle, hole, tools, lowPower }) {
       cells.push({ at: [front, y, (p + q) / 2], wide: q - p });
     }
   }
-  show(new THREE.Mesh(geometry(bay, cells), material(wallVertex, wallFragment, { side: THREE.DoubleSide }, uniforms)), 10);
-  show(new THREE.Mesh(geometry(pane, cells), material(glassVertex, glassFragment, { side: THREE.DoubleSide }, uniforms)), 10);
+  const [bays, panes] = [[bay, wallVertex, wallFragment], [pane, glassVertex, glassFragment]].map(([shape, vertex, fragment]) => {
+    const g = geometry(shape, cells);
+    if (ahead) weld(g);
+    return show(new THREE.Mesh(g, material(vertex, fragment, { side: THREE.DoubleSide }, uniforms)), 10);
+  });
+  // (Seen from the balcony only.)
+  if (ahead) [bays, panes].forEach(m => ahead.split(m, i => [front, cells[i].at[1] - 0.4, cells[i].at[1] + STOREY, cells[i].at[2], cells[i].wide / 2 + 0.5], { most: 12000, out: true }));
 }

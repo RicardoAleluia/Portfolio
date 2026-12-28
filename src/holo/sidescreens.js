@@ -5,6 +5,7 @@ import { iconUrl } from '../pc/icons';
 import { allSkills, SKILLS, STUDIES } from '../skills';
 import { DEMOS } from './studies';
 import { locale, onLang, t, verbatim } from '../i18n';
+import { byTier } from '../lib/tier';
 
 // The desk's side screens: more of the same computer (its wallpaper, its theme), each with one program open. On the left
 // what Ricardo studied, each subject explained by a small animation; on the right all that they can do, each to be
@@ -12,7 +13,9 @@ import { locale, onLang, t, verbatim } from '../i18n';
 const SANS = "'Space Grotesk', 'Segoe UI', system-ui, sans-serif";
 const TEXT = "'Segoe UI', system-ui, sans-serif";
 const MONO = "'JetBrains Mono', ui-monospace, Consolas, monospace";
-const [W, H, SHARP] = [1920, 1140, 1.25];
+const [W, H] = [1920, 1140];
+const SHARP = 1.25;
+const FAR = byTier(SHARP, SHARP, 0.5); // (a phone, short of memory, has it painted that finely only while it is leant in to)
 const BAR = 52;
 const WIN = { x: 40, y: 36, w: W - 80, h: H - BAR - 68 };
 
@@ -183,7 +186,8 @@ PAGES.competencias.first = allSkills.findIndex(s => s.name === 'React');
 export function sideScreen(kind) {
   const page = PAGES[kind];
   const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = [W * SHARP, H * SHARP];
+  let fine = FAR;
+  [canvas.width, canvas.height] = [W * fine, H * fine];
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 16;
@@ -206,7 +210,7 @@ export function sideScreen(kind) {
   const paintUnder = c => {
     const { wallpaper } = getLook();
     const g = under.getContext('2d');
-    g.setTransform(SHARP, 0, 0, SHARP, 0, 0);
+    g.setTransform(fine, 0, 0, fine, 0, 0);
     g.fillStyle = '#0b1420';
     g.fillRect(0, 0, W, H);
     const wall = have.get(wallpaperOf(wallpaper).src) ?? have.get(WALLPAPERS[0].src);
@@ -240,7 +244,7 @@ export function sideScreen(kind) {
     [bare, stale, hits] = [false, false, []];
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(under, 0, 0);
-    g.setTransform(SHARP, 0, 0, SHARP, 0, 0);
+    g.setTransform(fine, 0, 0, fine, 0, 0);
     page.draw(g, c, ui);
     texture.needsUpdate = true;
     paintLive();
@@ -273,6 +277,12 @@ export function sideScreen(kind) {
       attended = on;
       if (!on) ui.hot = null;
       stale = true;
+      const wanted = on ? SHARP : FAR;
+      if (wanted === fine) return;
+      fine = wanted;
+      [canvas, under].forEach(c => ([c.width, c.height] = [W * fine, H * fine]));
+      texture.dispose(); // (the card makes room for one of another size)
+      bare = true;
     },
     // 'move' and 'press' at (u, v) of the picture; 'up' and 'down' from the keyboard. Returns 'hot' (something to press), 'on'
     // (on the program) or null (only wallpaper there).

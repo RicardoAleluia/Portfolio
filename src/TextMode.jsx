@@ -4,8 +4,9 @@ import './TextMode.css';
 /**
  * The content as a plain page, for machines without WebGL2. Also rendered (visually hidden) inside the 3D
  * experience so search engines and screen readers always get the real content as HTML.
+ * again: there is a card for it, only the room didn't open: it can be tried once more.
  */
-export default function TextMode({ srOnly = false }) {
+export default function TextMode({ srOnly = false, again = false }) {
   const name = profile.fullName.replace(/\s*\[.*\]$/, '');
 
   return (
@@ -17,6 +18,11 @@ export default function TextMode({ srOnly = false }) {
             {profile.role} · {profile.location}
           </p>
           <p>{profile.tagline}</p>
+          {again && (
+            <p>
+              <a href="?qualidade=auto">Tentar abrir a sala em 3D</a>
+            </p>
+          )}
         </div>
       </header>
 

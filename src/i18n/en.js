@@ -466,6 +466,23 @@ export const EN = {
   'com': 'with',
   'Com': 'With',
 
+  // --- The room by fingers (Touch.jsx), and the plain page
+  'Sair do telescópio': 'Leave the telescope',
+  'Voltar': 'Back',
+  'Espetar': 'Thrust',
+  'Pousar o comando': 'Put the remote down',
+  'Arranjar tudo': 'Fix everything',
+  'Levantar': 'Stand up',
+  'Folha anterior': 'Previous sheet',
+  'Folha seguinte': 'Next sheet',
+  'Esquerda': 'Left',
+  'Direita': 'Right',
+  'Cima': 'Up',
+  'Baixo': 'Down',
+  'Arrasta para olhar à volta, anda com o polegar esquerdo e toca nas coisas para as usar': 'Drag to look around, walk with your left thumb and tap things to use them',
+  'Afasta dois dedos para ver de mais perto': 'Spread two fingers to look closer',
+  'Tentar abrir a sala em 3D': 'Try to open the room in 3D',
+
   // --- The room: what the crosshair says
   'Está partido': 'It is broken',
   'C para arranjar tudo': 'C to fix everything',
@@ -514,6 +531,8 @@ export const EN = {
   'Holograma grande': 'Large hologram',
   'Holograma muito grande': 'Very large hologram',
   'Clica ou usa a roda para mudar': 'Click or use the wheel to change',
+  'Toca para mudar': 'Tap to change',
+  'Ver o filme': 'Watch the film',
   'Ver o que faço': 'See what I do',
   'Ver os meus contactos': 'See my contacts',
   'Deitar fora um rascunho': 'Throw a draft away',

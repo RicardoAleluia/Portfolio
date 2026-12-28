@@ -238,7 +238,8 @@ const SETTLE = [3.6, 4.6]; // the beams dim
 const ENTER = [3.2, 4.1]; // ENTRAR is written
 const CHOICE = [3.5, 4.4]; // and the languages
 
-export function buildTitleBeams() {
+// (touch: read from an arm's length and pressed with a finger, it is all written larger.)
+export function buildTitleBeams(touch = false) {
   const group = new THREE.Group();
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
@@ -378,7 +379,9 @@ export function buildTitleBeams() {
     group.visible = t >= 0 && out < 1;
     if (!group.visible) return;
     if (reduce) t = 99;
-    const width = Math.min(aspect * 0.78, 1.5);
+    const upright = touch && aspect < 1;
+    const width = Math.min(aspect * (upright ? 0.94 : 0.78), 1.5);
+    const wide = upright ? width * 0.7 : Math.min(width * 0.46, 0.5); // (ENTRAR)
     const height = width / 4;
     const y = 0.21;
     const z = depth;
@@ -397,7 +400,7 @@ export function buildTitleBeams() {
 
     // ENTRAR, under the words once they're written; it breathes, and lights up under the pointer.
     enterHover += ((hover ? 1 : 0) - enterHover) * 0.18;
-    const enterWidth = Math.min(width * 0.46, 0.5) * (1 + 0.05 * enterHover);
+    const enterWidth = wide * (1 + 0.05 * enterHover);
     enter.scale.set(enterWidth, enterWidth, 1);
     enter.position.set(0, y - height / 2 - 0.13, z);
     enterMaterial.uniforms.uReveal.value = Math.max(0, smooth(ENTER[0], ENTER[1], t) * 1.02 - out * 1.02);
@@ -405,11 +408,11 @@ export function buildTitleBeams() {
     enterMaterial.uniforms.uOpacity.value = fade * (1.15 + 0.15 * Math.sin(time * 2.6) + 1.1 * enterHover);
 
     // The languages, side by side under it: the one chosen brighter.
-    const each = Math.min(width * 0.37, 0.4);
+    const each = upright ? width * 0.49 : Math.min(width * 0.37, 0.4);
     choices.forEach((choice, i) => {
       choice.hover += ((over[i] ? 1 : 0) - choice.hover) * 0.18;
       choice.mesh.scale.set(each, each, 1);
-      choice.mesh.position.set((i - 0.5) * each * 1.04, enter.position.y - Math.min(width * 0.46, 0.5) / 8 - each * 0.1 - 0.018, z);
+      choice.mesh.position.set((i - 0.5) * each * 1.04, enter.position.y - wide / 8 - each * 0.1 - 0.018, z);
       const { uReveal, uTime, uOpacity } = choice.material.uniforms;
       uReveal.value = Math.max(0, smooth(CHOICE[0], CHOICE[1], t) * 1.02 - out * 1.02);
       uTime.value = time + i * 3.7;

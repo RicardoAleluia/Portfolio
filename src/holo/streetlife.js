@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHigh } from '../lib/tier';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { COMMON, CONCRETE, EYE, G, OUT } from './cityglsl';
 
@@ -96,15 +97,17 @@ const POSES = {
   grass: { hip: 0.12, lean: -0.16, knee: [0.15, 0.44, 0.33], ankle: [0.13, 0.09, 0.6], elbow: [0.26, 0.45, 0.06], hand: [0.17, 0.46, 0.3] }
 };
 // The same person from the balcony, 280 m up: head, coat, arms and legs, and no more.
+// (They are some seven pixels high: on the weaker machines with a few corners less.)
 const figure = ({ hip, lean = 0, knee, ankle, elbow, hand, walks }) => {
   const tip = (y, z) => [hip + y * Math.cos(lean) - z * Math.sin(lean), z * Math.cos(lean) + y * Math.sin(lean)];
+  const less = isHigh ? 0 : 1;
   const parts = [
-    tagged(limb([[0, ...tip(-0.06, 0), 0.17, 0.13], [0, ...tip(0.46, 0), 0.22, 0.14], [0, ...tip(0.6, 0), 0.08, 0.07]], 6), COAT),
-    tagged(ball(0, ...tip(0.77, 0.03), 0.1, 0.13, 0.11, 6, 4), HAIR),
-    tagged(ball(0, ...tip(0.74, 0.085), 0.075, 0.1, 0.07, 5, 3), SKIN),
+    tagged(limb([[0, ...tip(-0.06, 0), 0.17, 0.13], [0, ...tip(0.46, 0), 0.22, 0.14], [0, ...tip(0.6, 0), 0.08, 0.07]], 6 - 2 * less), COAT),
+    tagged(ball(0, ...tip(0.77, 0.03), 0.1, 0.13, 0.11, 6 - 2 * less, 4 - less), HAIR),
+    tagged(ball(0, ...tip(0.74, 0.085), 0.075, 0.1, 0.07, 5 - less, 3 - less), SKIN),
     ...[-1, 1].flatMap(s => [
       tagged(limb([[s * 0.2, ...tip(0.5, 0), 0.06], [s * elbow[0], elbow[1], elbow[2], 0.055], [s * hand[0], hand[1], hand[2], 0.045]], 3), COAT, walks ? -s * 0.8 : s, tip(0.5, 0)[0]),
-      tagged(limb([[s * 0.09, hip, 0, 0.095], [s * knee[0], knee[1], knee[2], 0.075], [s * ankle[0], ankle[1] - 0.06, ankle[2] + 0.03, 0.07]], 4), LEGS, walks ? s : 0, hip)
+      tagged(limb([[s * 0.09, hip, 0, 0.095], [s * knee[0], knee[1], knee[2], 0.075], [s * ankle[0], ankle[1] - 0.06, ankle[2] + 0.03, 0.07]], 4 - less), LEGS, walks ? s : 0, hip)
     ])
   ];
   const g = mergeGeometries(parts);
@@ -273,7 +276,7 @@ const thingFragment = /* glsl */ `
  * people: [{ pose, x, z, turn, run? }], things: { chair, table, lantern, pole: [[x, z, turn, paint]…] };
  * glow: the light on the park's ground, plot: where that lies (x, z, width, depth).
  */
-export function buildStreetLife({ people, things, glow, plot, rand, tools: { show, material } }) {
+export function buildStreetLife({ people, things, glow, plot, rand, tools: { show, material, ahead } }) {
   const light = { uGlow: { value: glow }, uPlot: { value: plot }, uFigures: { value: 0 } };
   const plain = { ...light, uFigures: { value: 7 } }; // (pixels, in height, for one standing)
   const wear = [material(personVertex, personFragment, {}, light), material(thingVertex, thingFragment, { side: THREE.DoubleSide }, light)];
@@ -294,8 +297,11 @@ export function buildStreetLife({ people, things, glow, plot, rand, tools: { sho
     g.instanceCount = rows.length;
     const mesh = show(new THREE.Mesh(g, look), order);
     mesh.visible = always;
-    if (always) figures.push(mesh);
+    if (always && ahead) figures.push(...ahead.split(mesh, i => [spots[i][0], G, G + 5, spots[i][1], spots[i][2] + 3]).map(p => p.mesh));
+    else if (always) figures.push(mesh);
     else sets.push({ g, mesh, names, rows, spots });
+    // (None of them until the telescope is on some: enough for their shaders to be made ready.)
+    if (ahead && !always) g.instanceCount = 0;
   };
   Object.entries(POSES).forEach(([pose, build]) => {
     const those = people.filter(p => p.pose === pose);

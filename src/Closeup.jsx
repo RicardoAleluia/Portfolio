@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LENSES } from './holo/lenses';
+import { TOUCH } from './lib/tier';
+import { PINCH } from './Touch';
 import './Closeup.css';
 
 // What lies over the room while the visitor leans in to something: the arrows that lead from one of the
@@ -13,9 +15,47 @@ export const SCREENS = [
 
 /**
  * at: the screen in view; onGo(id): to another; onBack(): away from the desk; touch(what, x, y): the pointer or a key on
- * the side screen in view (holo/sidescreens.js), which says whether there is something there.
+ * the side screen in view (holo/sidescreens.js), which says whether there is something there. slide(dx, dy, by): the
+ * fingers go along the screen, or nearer to it.
  */
-export function ScreenNav({ at, onGo, onBack, touch }) {
+export function ScreenNav({ at, onGo, onBack, touch, slide }) {
+  const fingers = useRef(new Map());
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    if (!TOUCH || zoomed || at === 'projetos') return undefined;
+    const id = window.setTimeout(() => setZoomed(true), 6000);
+    return () => window.clearTimeout(id);
+  }, [at, zoomed]);
+  const apart = () => {
+    const [a, b] = [...fingers.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  // (A tap is pressed when it is lifted, if it went nowhere; there is no pointing at things beforehand.)
+  const byFinger = {
+    onPointerDown(event) {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      const { clientX: x, clientY: y } = event;
+      fingers.current.set(event.pointerId, { x, y, x0: x, y0: y, far: 0, alone: !fingers.current.size });
+      if (fingers.current.size > 1) fingers.current.forEach(f => (f.alone = false));
+    },
+    onPointerMove(event) {
+      const f = fingers.current.get(event.pointerId);
+      if (!f) return;
+      const { clientX: x, clientY: y } = event;
+      const [dx, dy] = [x - f.x, y - f.y];
+      const before = fingers.current.size === 2 ? apart() : 0;
+      Object.assign(f, { x, y, far: Math.max(f.far, Math.hypot(x - f.x0, y - f.y0)) });
+      if (before) (slide(dx / 2, dy / 2, apart() / before), setZoomed(true));
+      else if (f.far > 8) slide(dx, dy);
+    },
+    onPointerUp(event) {
+      const f = fingers.current.get(event.pointerId);
+      fingers.current.delete(event.pointerId);
+      if (f?.alone && f.far <= 8) touch('press', event.clientX, event.clientY);
+    },
+    onPointerCancel: event => fingers.current.delete(event.pointerId),
+    onTouchEnd: event => event.cancelable && event.preventDefault()
+  };
   const i = SCREENS.findIndex(s => s.id === at);
   const [before, after] = [SCREENS[i - 1], SCREENS[i + 1]];
   useEffect(() => {
@@ -46,11 +86,16 @@ export function ScreenNav({ at, onGo, onBack, touch }) {
         <div
           className="screen-nav-off"
           data-ui
-          onPointerMove={event => event.currentTarget.classList.toggle('is-hot', touch('move', event.clientX, event.clientY) === 'hot')}
-          onClick={event => touch('press', event.clientX, event.clientY) || onBack()}
+          {...(TOUCH
+            ? byFinger
+            : {
+                onPointerMove: event => event.currentTarget.classList.toggle('is-hot', touch('move', event.clientX, event.clientY) === 'hot'),
+                onClick: event => touch('press', event.clientX, event.clientY) || onBack()
+              })}
         />
       )}
       <nav className="screen-nav" aria-label="Ecrãs da secretária">
+        {TOUCH && at !== 'projetos' && !zoomed && <p className="touch-hint">{PINCH}</p>}
         {before && (
           <button type="button" className="screen-nav-arrow is-left" data-ui onClick={() => onGo(before.id)} aria-label={`Ecrã da esquerda: ${before.name}`}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" /></svg>

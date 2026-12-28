@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isMuted, onMuteChange } from '../lib/audio.js';
+import { isLow } from '../lib/tier';
 
 // What the office sounds like: real recordings (all CC0), each heard from the place of the thing that makes it. Behind them
 // the night outside, a calm wind and, far below, the traffic, muffled by the glass and clear out on the balcony; it steps back while
@@ -44,7 +45,12 @@ export function loadSounds() {
   if (loading) return loading;
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!Offline) return (loading = Promise.resolve());
-  unpacker = new Offline(2, 1, 48000);
+  // (Half as fine on a phone, where they would take forty megabytes.)
+  try {
+    unpacker = new Offline(2, 1, isLow ? 24000 : 48000);
+  } catch {
+    unpacker = new Offline(2, 1, 48000);
+  }
   return (loading = Promise.all([...SHOTS, ...Object.keys(LOOPS)].map(fetchSound)));
 }
 
@@ -98,7 +104,7 @@ const startNight = () => {
 /** In answer to a click or a key: only then may a page make a sound. */
 export function startSounds() {
   if (ctx) {
-    if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
+    if (ctx.state !== 'running' && !document.hidden) ctx.resume(); // (an iPhone calls it 'interrupted')
     return;
   }
   const Context = window.AudioContext || window.webkitAudioContext;

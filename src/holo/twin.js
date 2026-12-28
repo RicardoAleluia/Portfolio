@@ -2,16 +2,55 @@ import * as THREE from 'three';
 import { layout } from './slice';
 import { scanUniforms } from './scan';
 import { glowParams } from './kit';
+import { byTier } from '../lib/tier';
 
 // The room in small, in light: made from the very meshes that stand in it, their corners gathered on a grid so that what
 // is left is light enough to draw twice. The guide robot and the visitor move about in it as they do in the real one.
 // In the room's metres; whoever holds it makes it small.
-const GRID = 0.021; // (corners nearer to each other than this become one, m)
+const GRID = byTier(0.021, 0.03, 0.042); // (corners nearer to each other than this become one, m)
 const LEAST = 0.04; // (parts smaller than this are left out)
 const RADIUS = 0.47; // (how far it reaches from the middle of the table, at its smallest, m)
 
 const isLight = m => m.isMeshBasicMaterial || (m.emissiveIntensity > 0.2 && m.emissive?.getHex());
 const skip = m => m.isShaderMaterial || m.transparent || m.blending !== THREE.NormalBlending || m.userData.shade || Array.isArray(m);
+
+// Whether a triangle of the grid has come up before in the same part: the numbers of its corners, in order, looked up in
+// a table that is kept from one part to the next.
+const table = { size: 0, a: null, b: null, c: null, at: null, round: 0 };
+const newRound = many => {
+  if (table.size < many * 2) {
+    table.size = 1 << 17; // (the largest parts all but fit in it: hardly ever made anew)
+    while (table.size < many * 2) table.size *= 2;
+    for (const k of ['a', 'b', 'c']) table[k] = new Float64Array(table.size);
+    table.at = new Int32Array(table.size);
+    table.round = 0;
+  }
+  table.round++;
+};
+const comeUp = (p, q, r) => {
+  let t;
+  if (p > q) (t = p), (p = q), (q = t);
+  if (q > r) (t = q), (q = r), (r = t);
+  if (p > q) (t = p), (p = q), (q = t);
+  const { a, b, c, at, round, size } = table;
+  let slot = Math.imul(Math.imul(Math.imul(p, 73856093) ^ q, 19349663) ^ r, 83492791);
+  slot = (slot ^ (slot >>> 15)) & (size - 1);
+  while (at[slot] === round) {
+    if (a[slot] === p && b[slot] === q && c[slot] === r) return true;
+    slot = (slot + 1) & (size - 1);
+  }
+  (a[slot] = p), (b[slot] = q), (c[slot] = r), (at[slot] = round);
+  return false;
+};
+
+// Where on the grid each corner of the mesh in hand falls, as a single number (0: not worked out yet).
+let corners = new Float64Array(0);
+
+// (Neither is needed once the model stands.)
+const letGo = () => {
+  corners = new Float64Array(0);
+  Object.assign(table, { size: 0, a: null, b: null, c: null, at: null });
+};
 
 // Adds one mesh to what `pick` says of each of its parts: { position, tone }, or nothing; dim: how much of its tone stays.
 // box: the part's corners in the model's metres. matrix: the mesh's frame to the model's.
@@ -25,7 +64,23 @@ const gather = (mesh, matrix, pick, grid = GRID) => {
   const plain = material.map ? 0.75 : Math.min(1, 0.48 + (r * 0.3 + g * 0.6 + b * 0.1) * 0.8);
   const shines = isLight(material);
   const total = index ? index.length : geometry.attributes.position.count;
-  const [x, y, z] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const [e0, e1, e2, , e4, e5, e6, , e8, e9, e10, , e12, e13, e14] = e;
+  const every = geometry.attributes.position.count;
+  if (corners.length < every) corners = new Float64Array(every);
+  else corners.fill(0, 0, every);
+  const cornerOf = v => {
+    const k = v * stride + offset;
+    const [px, py, pz] = [array[k], array[k + 1], array[k + 2]];
+    const x = Math.round((e0 * px + e4 * py + e8 * pz + e12) / grid);
+    const y = Math.round((e1 * px + e5 * py + e9 * pz + e13) / grid);
+    const z = Math.round((e2 * px + e6 * py + e10 * pz + e14) / grid);
+    return (corners[v] = (x + 2000) * 16e6 + (y + 2000) * 4000 + z + 2000);
+  };
+  const tell = (out, at) => {
+    const x = Math.floor(at / 16e6);
+    const y = Math.floor((at - x * 16e6) / 4000);
+    out.position.push((x - 2000) * grid, (y - 2000) * grid, (at - x * 16e6 - y * 4000 - 2000) * grid);
+  };
   (mesh.userData.parts ?? [[0, total]]).forEach(([from, many]) => {
     const box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
     const step = Math.max(1, Math.floor(many / 240));
@@ -44,21 +99,14 @@ const gather = (mesh, matrix, pick, grid = GRID) => {
     const { out, dim = 1 } = where;
     // (A line or a lamp is light; a lit surface as wide as a table is only a surface.)
     const tone = shines && middle < 0.16 ? 2 : (shines ? 0.9 : plain) * dim;
-    const seen = new Set();
+    newRound(many / 3);
     for (let t = from; t + 2 < from + many; t += 3) {
-      for (let c = 0; c < 3; c++) {
-        const k = (index ? index[t + c] : t + c) * stride + offset;
-        const [px, py, pz] = [array[k], array[k + 1], array[k + 2]];
-        x[c] = Math.round((e[0] * px + e[4] * py + e[8] * pz + e[12]) / grid);
-        y[c] = Math.round((e[1] * px + e[5] * py + e[9] * pz + e[13]) / grid);
-        z[c] = Math.round((e[2] * px + e[6] * py + e[10] * pz + e[14]) / grid);
-      }
-      const same = (i, j) => x[i] === x[j] && y[i] === y[j] && z[i] === z[j];
-      if (same(0, 1) || same(1, 2) || same(0, 2)) continue;
-      const key = [0, 1, 2].map(c => (x[c] + 2000) * 16e6 + (y[c] + 2000) * 4000 + z[c] + 2000).sort((p, q) => p - q).join();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      for (let c = 0; c < 3; c++) (out.position.push(x[c] * grid, y[c] * grid, z[c] * grid), out.tone.push(tone));
+      const [a, b, c] = index ? [index[t], index[t + 1], index[t + 2]] : [t, t + 1, t + 2];
+      const p = corners[a] || cornerOf(a);
+      const q = corners[b] || cornerOf(b);
+      const r = corners[c] || cornerOf(c);
+      if (p === q || q === r || p === r || comeUp(p, q, r)) continue;
+      (tell(out, p), tell(out, q), tell(out, r), out.tone.push(tone, tone, tone));
     }
   });
 };
@@ -289,6 +337,7 @@ export function buildTwin(kit, { uniforms }) {
         await take(object, object.matrixWorld.clone().invert(), () => ({ out: alone }), { grid, pics: false, leaves: alone });
         solid(parent, alone, material);
       }
+      letGo();
       const add = (it, parent, order) => {
         it.renderOrder = order;
         it.userData.spared = true;

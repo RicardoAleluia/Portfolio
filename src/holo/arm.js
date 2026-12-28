@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHigh, isLow } from '../lib/tier';
 import { armour, axle, baked, block, canvasTexture, cheek, disc, gear, hole, plate, ringOf, ringOfScrews, screwSet, slotHole, tube, turned } from './kit';
 import { ballScrew, bearing, circlip, components, crossed, harmonic, materialsOf, planetary, servo, wheel, worm } from './armparts';
 
@@ -438,7 +439,8 @@ export function buildArm(kit, { tool = 'gripper', holo = null, accent = null } =
   ];
   // Everything that leaves the same way in the same material is one mesh.
   const separating = (function* () {
-    yield* insides();
+    // (A phone's come apart into what they are made of outside, and no further.)
+    if (!isLow) yield* insides();
     for (const l of links) {
       yield;
       const apart = new THREE.Group();
@@ -474,6 +476,8 @@ export function buildArm(kit, { tool = 'gripper', holo = null, accent = null } =
       l.group.add(holder);
       labels.push({ holder, material, line: line.material });
     });
+    // (What they were made of: a hundred megabytes nobody asks for again.)
+    if (!isHigh) links.forEach(l => (l.parts.length = l.inside.length = 0));
   })();
 
   // --- Hydraulic rams beside the upper arm: cylinder on the turret, rod on the arm's lug ----------------------

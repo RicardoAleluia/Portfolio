@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHigh } from '../lib/tier';
 import { buildCutLook, OPENS } from './cutlook';
 import { feelPart, forgetPart, hullOf, touching } from './hull';
 import { block, canvasTexture, seeded } from './kit';
@@ -123,7 +124,9 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   const everything = visit => [...room.children, ...elsewhere].forEach(visit);
   const { std, basic, tex, mats } = kit;
   const root = new THREE.Group();
-  room.add(root);
+  // (On the weaker machines not until somebody goes for the sword: `arm`.)
+  let able = isHigh;
+  if (able) room.add(root);
   const mesh = (geometry, material, parent = root) => {
     const m = new THREE.Mesh(geometry, material);
     m.userData.wreck = true;
@@ -911,11 +914,21 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       x.layers.mask = 0;
       physics.away(x);
     });
-  const emptied = []; // [attribute, first number, the numbers]
+  const emptied = []; // [geometry, attribute, first number, the numbers, where the part begins]
   const empty = (geometry, [from, count]) => {
+    // (Where triangles share their corners, it is the list of them that is emptied: lib/weld.js.)
+    const { index } = geometry;
+    if (index) {
+      emptied.push([geometry, index, from, index.array.slice(from, from + count), from]);
+      forgetPart(geometry, from);
+      index.array.fill(index.array[from], from, from + count);
+      index.addUpdateRange(from, count);
+      index.needsUpdate = true;
+      return;
+    }
     const { array, stride } = geometry.attributes.position;
     const [i, long] = [from * (stride ?? 3), count * 3];
-    emptied.push([geometry, i, array.slice(i, i + long), from]);
+    emptied.push([geometry, geometry.attributes.position, i, array.slice(i, i + long), from]);
     forgetPart(geometry, from);
     for (let k = i; k < i + long; k += 3) array.copyWithin(k, i, i + 3);
     geometry.attributes.position.addUpdateRange(i, long);
@@ -1146,8 +1159,12 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   const partBox = (object, matrix, range, out) => {
     out.makeEmpty();
     const { array, stride, offset } = layout(object.geometry.attributes.position);
-    const [from, count] = range ?? [0, object.geometry.attributes.position.count];
-    for (let i = from; i < from + count; i++) out.expandByPoint(a.set(array[i * stride + offset], array[i * stride + offset + 1], array[i * stride + offset + 2]).applyMatrix4(matrix));
+    const index = object.geometry.index?.array ?? null;
+    const [from, count] = range ?? [0, index ? index.length : object.geometry.attributes.position.count];
+    for (let i = from; i < from + count; i++) {
+      const at = (index ? index[i] : i) * stride + offset;
+      out.expandByPoint(a.set(array[at], array[at + 1], array[at + 2]).applyMatrix4(matrix));
+    }
     return out;
   };
   const tired = new Map(); // (how often each part has been hit: `mesh id|where it begins`)
@@ -1411,6 +1428,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
 
   let mending = 0;
   let studied = 0;
+  let arming = null;
   let harmed = false;
   const last = {};
   /**
@@ -1418,7 +1436,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
    * Returns what it met: { hard (0…1), t (how far, m) }, or null.
    */
   const strike = (camera, roll = 0, kind = 'cut') => {
-    if (mending) return null;
+    if (mending || !able) return null;
     room.updateWorldMatrix(true, false);
     room.traverseVisible(() => {}); // (their places are those of the last picture)
     inverse.copy(room.matrixWorld).invert();
@@ -1700,11 +1718,11 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       p.mesh.instanceMatrix.needsUpdate = true;
     });
     hidden.splice(0).reverse().forEach(([x, mask]) => (x.layers.mask = mask));
-    emptied.splice(0).forEach(([geometry, i, numbers, from]) => {
-      geometry.attributes.position.array.set(numbers, i);
+    emptied.splice(0).forEach(([geometry, attribute, i, numbers, from]) => {
+      attribute.array.set(numbers, i);
       forgetPart(geometry, from);
-      geometry.attributes.position.addUpdateRange(i, numbers.length);
-      geometry.attributes.position.needsUpdate = true;
+      attribute.addUpdateRange(i, numbers.length);
+      attribute.needsUpdate = true;
     });
     popped.splice(0).forEach(([it, i, matrix]) => (it.setMatrixAt(i, matrix), (it.instanceMatrix.needsUpdate = true)));
     tired.clear();
@@ -1754,11 +1772,22 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
           }
         }
     },
-    /** Tells the solver of all that things can fall on (rest: called now and then, so that the page stays alive). */
-    async load(rest) {
+    /** (The weaker machines.) All that the sword needs, got ready once, when somebody goes for it: `eye`, from there on out. */
+    arm(renderer, camera, scene, rest) {
+      return (arming ??= (async () => {
+        root.traverse(x => x.isInstancedMesh && x.layers.set(5));
+        await renderer.compileAsync(root, camera, scene).catch(() => {});
+        room.add(root);
+        able = true;
+        room.updateWorldMatrix(true, true);
+        await this.load(rest, room.worldToLocal(camera.getWorldPosition(new THREE.Vector3())));
+      })().catch(error => console.warn(error)));
+    },
+    /** Tells the solver of all that things can fall on (rest: called now and then, so that the page stays alive; from: the nearest to there first). */
+    async load(rest, from = null) {
       room.updateWorldMatrix(true, true);
       inverse.copy(room.matrixWorld).invert();
-      await physics.load(rest);
+      await physics.load(rest, from);
       // (And what the rays need, so that the first blow is as quick as any.)
       let since = performance.now();
       for (const { geometry } of physics.entries.keys()) {

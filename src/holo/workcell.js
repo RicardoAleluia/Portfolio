@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isHigh } from '../lib/tier';
 import { buildArm } from './arm';
 import { axle, bakeGroup, block, canvasTexture, disc, glowParams, plate, ringOf, ringOfScrews, screwSet, tube, turned } from './kit';
 import { buildKey } from './keys';
@@ -442,6 +443,7 @@ export function buildWorkcell(kit) {
   };
   const apartGroups = new Map();
   let [sinceStart, readied, frame] = [0, 0, 0];
+  let openable = isHigh; // (their insides are made)
 
   const work = dt => {
     const s = steps[index];
@@ -621,13 +623,14 @@ export function buildWorkcell(kit) {
     update(dt, time, visitor) {
       // (What is inside the arms, got ready while nobody is asking for it: a piece every few frames.)
       sinceStart += dt;
-      if (sinceStart > 1.5 && readied < 2 && (frame = (frame + 1) % 9) === 0 && both[readied].arm.prepare()) readied += 1;
+      // (On the weaker machines when somebody does ask: they come apart once it is all there.)
+      if (readied < 2 && (isHigh ? sinceStart > 1.5 && (frame = (frame + 1) % 9) === 0 : mode === 'desmontar') && both[readied].arm.prepare() && ++readied === 2 && !isHigh) Promise.resolve(this.warm?.()).then(() => (openable = true));
       both.forEach(who => (who.blend = Math.min(1, who.blend + dt / who.pace)));
       const ready = both.every(who => who.blend >= 1 && who.apart <= 0);
       if (mode === 'trabalhar' && ready) work(dt);
       if (visitor) top.worldToLocal(seen.copy(visitor));
       both.forEach((who, i) => {
-        const wantApart = mode === 'desmontar' && (who.blend >= 1 || who.apart > 0) ? 1 : 0;
+        const wantApart = mode === 'desmontar' && openable && (who.blend >= 1 || who.apart > 0) ? 1 : 0;
         const wasApart = who.apart > 0;
         who.apart = Math.min(1, Math.max(0, who.apart + Math.sign(wantApart - who.apart) * Math.min(Math.abs(wantApart - who.apart), dt / 3.2)));
         // (The last screw is in: a breath, then back to work, one arm after the other.)

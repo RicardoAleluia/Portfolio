@@ -4,6 +4,7 @@ import { iconUrl, signUrl } from '../pc/icons';
 import { CELL, GAP, getLook, ICON, onLook, ON_DESKTOP, picture, PINNED, SEARCH, TASKBAR, TRAY, wallpaperOf, WALLPAPERS } from '../pc/look';
 import { focusDistance } from './pcView';
 import { locale, onLang } from '../i18n';
+import { byTier } from '../lib/tier';
 
 // Main screen: Ricardo's desktop at rest, a copy of HoloDesktop's (same wallpaper, icons, fonts and taskbar, at the
 // same CSS pixel positions), laid along the curved glass at the size it has from where the camera stops to use the
@@ -95,7 +96,7 @@ const drawDesktop = (g, W, H, { theme, wallpaper }, have) => {
 // The ultrawide's screen texture. paint({ width, height, f, scale }) draws it for a window of that
 // size, the eye's focal distance f and the setup's scale.
 export const makeDesktopScreen = (screenW, screenH, curve) => {
-  const TW = 2560;
+  const TW = byTier(2560, 2560, 1280);
   const TH = Math.round((TW * screenH) / screenW);
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [TW, TH];

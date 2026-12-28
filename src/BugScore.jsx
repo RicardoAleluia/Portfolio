@@ -27,13 +27,29 @@ const saveScore = entry => {
   return list;
 };
 
+const loadName = () => {
+  try {
+    return localStorage.getItem(`${KEY}.name`) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+const saveName = name => {
+  try {
+    localStorage.setItem(`${KEY}.name`, name);
+  } catch {
+    // storage full or blocked: signed again next time
+  }
+};
+
 /**
  * Bug asteroids HUD: live score while playing, then a high-score board (kept in this browser)
  * where the player can sign their score.
  */
 export default function BugScore({ game, onReplay, onClose }) {
   const [scores, setScores] = useState(loadScores);
-  const [name, setName] = useState(() => localStorage.getItem(`${KEY}.name`) ?? '');
+  const [name, setName] = useState(loadName);
   const [savedAt, setSavedAt] = useState(null);
   const inputRef = useRef(null);
   const over = game.type === 'end';
@@ -51,7 +67,7 @@ export default function BugScore({ game, onReplay, onClose }) {
     event.preventDefault();
     const clean = name.trim().slice(0, 14) || 'Anónimo';
     const at = Date.now();
-    localStorage.setItem(`${KEY}.name`, clean);
+    saveName(clean);
     setScores(saveScore({ name: clean, score: game.score, killed: game.killed, time: game.time, at }));
     setSavedAt(at);
   };

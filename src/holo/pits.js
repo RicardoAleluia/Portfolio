@@ -114,7 +114,7 @@ const fragment = /* glsl */ `
 /**
  * trees: [{ x, z, on: 'street' | 'park' | 'grass', turn, deep, away }]; glow, plot: the park's light, as in streetlife.js.
  */
-export function buildPits({ trees, glow, plot, rand, tools: { show, material, instanced } }) {
+export function buildPits({ trees, glow, plot, rand, tools: { show, material, instanced, ahead } }) {
   const light = { uGlow: { value: glow }, uPlot: { value: plot } };
   const solid = material(vertex, fragment, { side: THREE.DoubleSide }, light);
   const soft = material(vertex, fragment, { transparent: true, depthWrite: false }, light);
@@ -128,6 +128,7 @@ export function buildPits({ trees, glow, plot, rand, tools: { show, material, in
     if (!list.length) return g.dispose();
     const set = instanced(g, list.length, { iAt: [4, list.flatMap(t => [t.x, t.z, t.turn, t.on === 'grass' ? 0.42 : 0.02])], iKind: [2, list.flatMap(t => [rand(), t.deep])] });
     set.setAttribute('aPart', g.attributes.aPart);
-    show(new THREE.Mesh(set, look), order);
+    const all = show(new THREE.Mesh(set, look), order);
+    ahead?.split(all, i => [list[i].x, G, G + 1.2, list[i].z, 2]);
   });
 }

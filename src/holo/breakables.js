@@ -263,6 +263,7 @@ export function buildBreakables({ wreck, desk, tv, tvSet, tvPanel, servers, core
     },
     // What the room itself has, each time it is built anew: panes of glass (id: 'vidro' for those that darken), switches.
     room({ panes, switches }) {
+      solid(...panes); // (what the weaker machines' glass is made of would be taken for light)
       panes.forEach(pane =>
         thing(pane, {
           pane: true, brokenAt: 2,

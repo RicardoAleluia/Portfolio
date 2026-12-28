@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { ceilingLift, handover, LANDINGS, openness, UNFOLD_TIME } from './lib/unfold';
 import './GridScan.css';
-import { takeMouse } from './lib/mouse';
+import { mouseHeld, takeMouse } from './lib/mouse';
+import { isHigh, TOUCH } from './lib/tier';
 import { focusDistance } from './holo/pcView';
 import { roomObstacles } from './holo/obstacles';
-import { roomLights } from './holo/roomLights';
+import { lensFor, roomLights } from './holo/roomLights';
 import { BALCONY, ROOM_FRONT, ROOM_HALF } from './layout';
 
 const MAX_PINGS = 4;
@@ -632,11 +633,14 @@ export const GridScan = ({
   settingsRef.current = settings;
 
   const [built, setBuilt] = useState(false);
+  // (Without its shaders nothing here works, the walking included: said out loud, for App to show the plain page.)
+  const [broken, setBroken] = useState(null);
+  if (broken) throw broken;
   useEffect(() => {
     let id = 0;
     const begin = () => {
       const gl = canvasRef.current?.getContext('webgl2', CONTEXT);
-      if (!gl) return;
+      if (!gl) return void setBroken(Object.assign(new Error('GridScan: no WebGL 2'), { heavy: true }));
       const programs = [ROOM, DOWN, BLUR, COMPOSITE].map(source => start(gl, source));
       const parallel = gl.getExtension('KHR_parallel_shader_compile');
       const look = () => {
@@ -660,7 +664,10 @@ export const GridScan = ({
     const down = link(gl, DOWN);
     const blur = link(gl, BLUR);
     const composite = link(gl, COMPOSITE);
-    if (!room || !down || !blur || !composite) return undefined;
+    if (!room || !down || !blur || !composite) {
+      setBroken(Object.assign(new Error('GridScan: its shaders were refused'), { heavy: true }));
+      return undefined;
+    }
     const vao = gl.createVertexArray();
     const scene = createTarget(gl);
     const light = createTarget(gl);
@@ -719,7 +726,8 @@ export const GridScan = ({
     // mode: 'stand' (walking), 'sit' (in the chair, which rolls along), 'rest' (sitting on the sofa:
     // a fixed spot, only looking around) or 'focus' (at the screen).
     // glide eases the eye to a pose (x, z as walk.x / walk.z, yaw, pitch), then calls glide.then.
-    const walk = { x: 0, z: 0, vx: 0, vz: 0, keys: new Set(), yaw: 0, pitch: 0, mode: 'stand', eyeY: WALK_EYE_Y, glide: null, held: false, chair: null, saved: null };
+    // push: how far a thumb pushes the stick on a touch screen (x sideways, z forwards; 1: all the way), or null.
+    const walk = { x: 0, z: 0, vx: 0, vz: 0, keys: new Set(), push: null, yaw: 0, pitch: 0, mode: 'stand', eyeY: WALK_EYE_Y, glide: null, held: false, chair: null, saved: null };
     const crouching = () => walk.keys.has('shift') && walk.mode === 'stand' && !walk.held && !walk.glide;
     // walk.z for an eye at room depth `depth` (the eye sits EYE_DISTANCE behind the window at camZ).
     const walkZFor = depth => depth - (camZ - unfold.dolly - EYE_DISTANCE);
@@ -841,10 +849,23 @@ export const GridScan = ({
       eye.ty = ny * s.parallax * 0.22;
     };
 
+    // Once the office hides it for good, what it was drawn on goes back to the card (weaker machines need the room).
+    const giveBack = () => {
+      if (canvas.width === 1 && canvas.height === 1) return;
+      canvas.width = canvas.height = 1;
+      canvas.style.visibility = 'hidden';
+      [scene, light, bloomA, bloomB].forEach(target => sizeTarget(gl, target, 1, 1));
+    };
     const resize = () => {
       const s = settingsRef.current;
       view.width = Math.max(1, container.clientWidth);
       view.height = Math.max(1, container.clientHeight);
+      if (!isHigh && roomLights.covered && s.walkable) {
+        // (Only its measures are wanted by then.)
+        view.ratio = 1;
+        if (TOUCH && walk.mode === 'focus' && !walk.glide?.back && walk.lean) focusScreen(...walk.lean);
+        return wake();
+      }
       view.ratio = Math.min(s.dpr || window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.round(view.width * view.ratio));
       canvas.height = Math.max(1, Math.round(view.height * view.ratio));
@@ -863,13 +884,15 @@ export const GridScan = ({
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bloomB.texture, 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       draw();
+      // (A phone turned on its side while leaning in to something: as near to it as it now takes to fill the view.)
+      if (TOUCH && walk.mode === 'focus' && !walk.glide?.back && walk.lean) focusScreen(...walk.lean);
       wake();
     };
 
     const draw = () => {
       const s = settingsRef.current;
       // The office's own walls, floor and ceiling hide all of this.
-      if (roomLights.covered && s.walkable) return;
+      if (roomLights.covered && s.walkable) return void (isHigh || giveBack());
       const { aspect, cx, cy, roomDepth } = roomSize();
       const lineRgb = parse(s.linesColor);
       const scanRgb = parse(s.scanColor);
@@ -1056,7 +1079,10 @@ export const GridScan = ({
             iz += step[1];
           }
         });
-        const len = Math.hypot(ix, iz) || 1;
+        const pushed = walk.push && s.walkable && roomLights.formed && !walk.glide && !walk.held && (walk.mode === 'stand' || walk.mode === 'sit');
+        if (pushed) (ix += walk.push.x), (iz += walk.push.z);
+        // (Pushed half way, it walks at half the pace.)
+        const len = pushed ? Math.max(1, Math.hypot(ix, iz)) : Math.hypot(ix, iz) || 1;
         const speed = crouching() ? 0.36 : 0.75;
         const k = 1 - Math.exp(-dt / 0.12);
         // Steps follow the way the visitor is looking (yaw).
@@ -1219,11 +1245,19 @@ export const GridScan = ({
       return { u, v, inside: u >= 0 && u <= 1 && v >= 0 && v <= 1 };
     };
 
-    const onMouseLook = event => {
+    const turn = (dx, dy) => {
       const s = settingsRef.current;
-      if (!s.walkable || !document.pointerLockElement || walk.glide || (walk.held && walk.held !== 'look') || walk.mode === 'focus') return;
-      walk.yaw += event.movementX * LOOK_SPEED;
-      walk.pitch = clamp(walk.pitch - event.movementY * LOOK_SPEED, -1.1, 1.1);
+      if (!s.walkable || !mouseHeld() || walk.glide || (walk.held && walk.held !== 'look') || walk.mode === 'focus') return;
+      walk.yaw += dx * LOOK_SPEED;
+      walk.pitch = clamp(walk.pitch - dy * LOOK_SPEED, -1.1, 1.1);
+      wake();
+    };
+    // (A touch screen makes up a mouse that jumps from one tap to the next: Touch.jsx turns the view there.)
+    const onMouseLook = event => TOUCH || turn(event.movementX, event.movementY);
+    // The stick of Touch.jsx. (Seated on the sofa, it gets the visitor up, as a step does.)
+    const push = (x, z) => {
+      walk.push = x || z ? { x, z } : null;
+      if (walk.push && walk.mode === 'rest' && !walk.glide && Math.hypot(x, z) > 0.6) standUp();
       wake();
     };
 
@@ -1273,7 +1307,7 @@ export const GridScan = ({
       }
       // In the real room a click captures the mouse: from then on it turns the view.
       if (s.walkable) {
-        if (event.button === 0 && !document.pointerLockElement && !event.target.closest?.('[data-ui]')) {
+        if (event.button === 0 && !mouseHeld() && !event.target.closest?.('[data-ui]')) {
           takeMouse();
         }
         return;
@@ -1379,13 +1413,35 @@ export const GridScan = ({
     // it fills the view (or `fill` of it), then onArrive. yaw: the way to look at it (0, the back wall).
     const focusScreen = (screen, onArrive) => {
       if (!screen) return;
+      walk.lean = [screen, onArrive];
       if (walk.mode !== 'focus' || !walk.saved) walk.saved = { x: walk.x, z: walk.z, yaw: walk.yaw, pitch: walk.pitch, mode: walk.mode, eyeY: walk.eyeY };
       setMode('focus');
       const aspect = view.width / view.height;
-      const distance = focusDistance(screen, aspect, EYE_DISTANCE, screen.fill);
+      const distance = focusDistance(screen, aspect, EYE_DISTANCE / lensFor(aspect), screen.fill);
       const yaw = screen.yaw ?? 0;
       walk.eyeY = screen.y;
       walk.glide = { x: screen.x - Math.sin(yaw) * distance, z: walkZFor(screen.depth - Math.cos(yaw) * distance), yaw, pitch: 0, then: onArrive };
+      wake();
+    };
+    // (For the fingers.) Leaning in to something: nearer to it still, by as much as two fingers part (`by`), and along
+    // it, as one drags it (px). Never further than where all of it is in view.
+    const slide = (dx, dy, by = 1) => {
+      if (walk.mode !== 'focus' || walk.glide || !walk.lean) return;
+      const [screen] = walk.lean;
+      const yaw = screen.yaw ?? 0;
+      const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+      const aspect = view.width / view.height;
+      const f = EYE_DISTANCE / lensFor(aspect);
+      const whole = focusDistance(screen, aspect, f, screen.fill);
+      const [x, z] = [walk.x - screen.x, walk.z - walkZFor(screen.depth)];
+      const away = clamp(-(x * sin + z * cos) / by, whole * 0.28, whole);
+      const each = away / f / view.height; // (of the room to a pixel, there)
+      const free = (1 - away / whole) / 2;
+      const along = clamp(x * cos - z * sin - dx * each, -screen.width * free, screen.width * free);
+      const tall = (screen.height ?? 0) * free;
+      walk.eyeY = clamp(walk.eyeY + dy * each, screen.y - tall, screen.y + tall);
+      walk.x = screen.x + along * cos - away * sin;
+      walk.z = walkZFor(screen.depth) - along * sin - away * cos;
       wake();
     };
     const unfocus = () => {
@@ -1404,7 +1460,7 @@ export const GridScan = ({
     };
     // No context menu while the right button drags the view.
     const onContextMenu = event => {
-      if (document.pointerLockElement) return event.preventDefault();
+      if (mouseHeld()) return event.preventDefault();
       if (settingsRef.current.pannable && !event.target.closest?.('[data-ui], input, textarea, a')) event.preventDefault();
     };
 
@@ -1474,7 +1530,7 @@ export const GridScan = ({
     resize();
     wakeRef.current = wake;
     const control = settingsRef.current.controlRef;
-    if (control) control.current = { wake, sit: sitDown, rest, stand: standUp, focus: focusScreen, unfocus, approach, rise };
+    if (control) control.current = { wake, sit: sitDown, rest, stand: standUp, focus: focusScreen, unfocus, approach, rise, turn, push, slide };
 
     return () => {
       if (control) control.current = null;

@@ -35,12 +35,15 @@ O meu portfolio é um escritório em 3D, no browser. Anda-se por ele à vontade,
 | Com a espada | Botão esquerdo corta, direito espeta, `G` guarda, `C` arranja tudo |
 | No telescópio | `1` a `9` ou `Tab` mudam de lente |
 
+No telemóvel, o polegar esquerdo anda, outro dedo olha à volta e um toque usa as coisas. Dois dedos aproximam os ecrãs e os planos.
+
 ## Como é feito
 
 - **Modelação em código.** A sala, a mobília e os robôs são construídos peça a peça em JavaScript, com texturas de materiais reais.
 - **Cidade a partir de dados reais.** Os edifícios e as ruas vêm do OpenStreetMap.
 - **Cortes a sério.** A malha 3D divide-se onde a espada passa. O interior tem a textura do material e os pedaços caem com física.
 - **Sem soluços.** Shaders, texturas, sons e ecrãs são preparados durante o carregamento, para nada parar depois de entrar.
+- **Cada máquina com o que aguenta.** O site vê que placa gráfica tem e escolhe um de três níveis. Num PC bom não se tira nada; nos portáteis e nos telemóveis há menos reflexos, e nos telemóveis texturas mais pequenas. `?qualidade=alta`, `media` ou `baixa` no endereço escolhe à mão, e `?qualidade=auto` volta ao automático.
 - **Duas línguas.** O texto está em português no código, e o inglês num só dicionário.
 
 | Tecnologia | Uso |
@@ -76,12 +79,13 @@ npm run preview  # mostra a versão final
 | `src/i18n/en.js` | O inglês de todos os textos |
 | `src/holo/office.js` | Monta a sala; cada objeto tem o seu ficheiro em `src/holo/` |
 | `src/holo/city.js` | A cidade |
+| `src/lib/tier.js` | Decide o nível de qualidade |
 | `src/holo/wreck.js`, `slice.js`, `physics.js` | Cortes, pedaços e física |
 | `src/pc/` | As aplicações do computador |
-| `tools/` | Preparação dos dados da cidade e do modelo da mão |
+| `tools/` | Preparação dos dados da cidade, do modelo da mão e das texturas dos telemóveis |
 | `worker/` | O que corre na Cloudflare |
 
-Um projeto que ainda tenha `[preencher]` não aparece na versão final. Um texto mudado em português precisa do seu inglês em `src/i18n/en.js`; sem ele, aparece em português nas duas línguas.
+Um projeto que ainda tenha `[preencher]` não aparece na versão final. Um texto mudado em português precisa do seu inglês em `src/i18n/en.js`; sem ele, aparece em português nas duas línguas. Uma textura nova ou mudada precisa da sua versão pequena: `python tools/build-small.py` (com o Pillow).
 
 ## Créditos
 
@@ -99,7 +103,9 @@ My portfolio is a 3D office that runs in the browser. You walk around it freely,
 
 The room, the furniture and the robots are modelled in code with three.js, with React for the interface and Rapier for the physics. The site is in Portuguese and English: pick a flag on the start screen.
 
-To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things.
+To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things. On a phone, the left thumb walks, another finger looks around and a tap uses things.
+
+The site picks one of three quality levels from the graphics card. A good PC loses nothing; `?qualidade=alta`, `media` or `baixa` in the address chooses by hand, and `auto` goes back.
 
 ## Contacto
 
