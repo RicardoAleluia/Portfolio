@@ -43,7 +43,7 @@ No telemóvel, o polegar esquerdo anda, outro dedo olha à volta e um toque usa 
 - **Cidade a partir de dados reais.** Os edifícios e as ruas vêm do OpenStreetMap.
 - **Cortes a sério.** A malha 3D divide-se onde a espada passa. O interior tem a textura do material e os pedaços caem com física.
 - **Sem soluços.** Shaders, texturas, sons e ecrãs são preparados durante o carregamento, para nada parar depois de entrar.
-- **Cada máquina com o que aguenta.** O site vê que placa gráfica tem e escolhe um de três níveis. Num PC bom não se tira nada; nos portáteis e nos telemóveis há menos reflexos, e nos telemóveis texturas mais pequenas. `?qualidade=alta`, `media` ou `baixa` no endereço escolhe à mão, e `?qualidade=auto` volta ao automático.
+- **Cada máquina com o que aguenta.** O site vê que placa gráfica e quanta memória tem e escolhe um de quatro níveis. Num PC bom não se tira nada; nos portáteis e nos telemóveis há menos reflexos, nos telemóveis texturas mais pequenas, e nos mais fracos metade disso. Se a sala não abrir, tenta o nível abaixo. `?qualidade=alta`, `media`, `baixa` ou `minima` no endereço escolhe à mão, e `?qualidade=auto` volta ao automático.
 - **Duas línguas.** O texto está em português no código, e o inglês num só dicionário.
 
 | Tecnologia | Uso |
@@ -105,7 +105,7 @@ The room, the furniture and the robots are modelled in code with three.js, with 
 
 To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things. On a phone, the left thumb walks, another finger looks around and a tap uses things.
 
-The site picks one of three quality levels from the graphics card. A good PC loses nothing; `?qualidade=alta`, `media` or `baixa` in the address chooses by hand, and `auto` goes back.
+The site picks one of four quality levels from the graphics card and the memory, and tries the one below if the room doesn't open. A good PC loses nothing; `?qualidade=alta`, `media`, `baixa` or `minima` in the address chooses by hand, and `auto` goes back.
 
 ## Contacto
 

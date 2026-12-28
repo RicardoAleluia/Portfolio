@@ -784,20 +784,20 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
     const { solidPoints, solidHeights, solidBytes, solidShape } = map;
     const count = solidPoints.length;
     // (Near by, a flat roof has a real parapet; far ones are plain.)
-    const NEAR = lowPower ? 500 : 1300;
-    const RAISED = byTier(Infinity, 900, 500); // (as far as parapets are made: farther off they are thinner than a pixel)
+    const NEAR = lowPower ? byTier(0, 0, 500, 200) : 1300;
+    const RAISED = byTier(Infinity, 900, 500, 200); // (as far as parapets are made: farther off they are thinner than a pixel)
     let [V, N3] = [0, 0];
     for (let i = 0, o = 0; i < count; o += solidPoints[i++] * 2) {
       const rich = solidBytes[i * 9 + 1] || Math.hypot(solidShape[o] * Q, solidShape[o + 1] * Q) < NEAR + 300;
       V += solidPoints[i] * (rich ? 20 : 5);
       N3 += solidPoints[i] * (rich ? 30 : 12);
     }
-    const position = new Float32Array(V * 3);
-    const normal = new Int8Array(V * 4);
-    const wall = new Uint16Array(V * 4);
-    const kind = new Uint8Array(V * 4);
-    const tint = new Uint8Array(V * 4);
-    const index = new Uint32Array(N3);
+    let position = new Float32Array(V * 3);
+    let normal = new Int8Array(V * 4);
+    let wall = new Uint16Array(V * 4);
+    let kind = new Uint8Array(V * 4);
+    let tint = new Uint8Array(V * 4);
+    let index = new Uint32Array(N3);
     let [v, n] = [0, 0];
     // (The corners of the room and the balcony.)
     const stands = [-front, front + 2.7].flatMap(x => [0, middle * 2].map(z => [x, z]));
@@ -997,6 +997,8 @@ export function buildCity({ front, middle, hole, lowPower = false }) {
       mirrored.onBeforeRender = towers.onBeforeRender;
       mirrored.visible = false;
       ahead.carve(towers, lots);
+      // (Copied by now: let go of, or what is still to be asked of the city would keep them.)
+      position = normal = wall = kind = tint = index = null;
     }
     if (tanks.length) {
       const tank = new THREE.LatheGeometry([[0, 1.9], [1.75, 1.9], [1.75, 5.4], [1.85, 5.45], [0, 6.9]].map(p => new THREE.Vector2(...p)), 14).toNonIndexed();

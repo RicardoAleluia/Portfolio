@@ -5,8 +5,15 @@ let raf = 0;
 const tick = now => {
   raf = 0;
   if (document.hidden || subscribers.size === 0) return;
-  subscribers.forEach(fn => fn(now));
+  // (The next frame comes whatever happens in this one: what fails once must not stop the picture for good.)
   raf = requestAnimationFrame(tick);
+  subscribers.forEach(fn => {
+    try {
+      fn(now);
+    } catch (error) {
+      reportError(error);
+    }
+  });
 };
 
 const start = () => {

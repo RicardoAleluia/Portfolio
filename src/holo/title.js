@@ -112,7 +112,7 @@ const FLAGS = {
 };
 
 // A language: its flag, its name and, if it is the one chosen, brackets as ENTRAR has; 5:1.
-const LANGUAGES = [['pt', 'PORTUGUÊS'], ['en', 'ENGLISH']];
+const LANGUAGES = [['en', 'ENGLISH'], ['pt', 'PORTUGUÊS']];
 const paintLanguage = (canvas, [id, name]) => {
   const g = canvas.getContext('2d');
   const { width: w, height: h } = canvas;

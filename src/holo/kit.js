@@ -11,7 +11,7 @@ import { byTier, isHigh, isLow } from '../lib/tier';
 export const seeded = seed => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
 
 // (On a phone no painted picture has more than so many points: it is laid out as ever, on a smaller sheet.)
-const POINTS = byTier(Infinity, Infinity, 768 * 768);
+const POINTS = byTier(Infinity, Infinity, 768 * 768, 512 * 512);
 export const shrunk = (g, k) => {
   const { setTransform, reset } = g;
   g.setTransform = (a, b, c, d, e, f) => setTransform.call(g, a * k, b * k, c * k, d * k, e * k, f * k);
@@ -19,14 +19,45 @@ export const shrunk = (g, k) => {
   g.setTransform(1, 0, 0, 1, 0, 0);
 };
 
-export const canvasTexture = (width, height, paint, colour = true) => {
+// (stays: something else is painted on it later on.)
+export const canvasTexture = (width, height, paint, colour = true, stays = false) => {
   const canvas = document.createElement('canvas');
   const k = Math.min(1, Math.sqrt(POINTS / (width * height)));
-  canvas.width = k < 1 ? Math.round(width * k) : width;
-  canvas.height = k < 1 ? Math.round(height * k) : height;
+  const lay = () => {
+    canvas.width = k < 1 ? Math.round(width * k) : width;
+    canvas.height = k < 1 ? Math.round(height * k) : height;
+  };
+  const texture = new THREE.CanvasTexture(canvas);
+  if (colour) texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  // The weaker machines paint it when the card asks for it, and don't keep it once the card has it (there are hundreds,
+  // and each would be there twice over). Asked for again, it is painted again.
+  if (!isHigh && !stays) {
+    canvas.width = canvas.height = 0;
+    let g = null;
+    let away = 0;
+    let words = false;
+    Object.defineProperty(texture.source, 'data', {
+      configurable: true,
+      get() {
+        if (!canvas.width) {
+          lay();
+          if (g) g.setTransform(1, 0, 0, 1, 0, 0);
+          else (g = canvas.getContext('2d')), k < 1 && shrunk(g, k);
+          words = speaks(() => paint(g, width, height));
+        }
+        window.clearTimeout(away);
+        away = window.setTimeout(() => (canvas.width = canvas.height = 0), 600);
+        return canvas;
+      },
+      set() {}
+    });
+    onLang(() => words && (texture.needsUpdate = true));
+    return texture;
+  }
+  lay();
   const g = canvas.getContext('2d');
   if (k < 1) shrunk(g, k);
-  const texture = new THREE.CanvasTexture(canvas);
   // (What has words on it is painted again in the other language.)
   if (speaks(() => paint(g, width, height)))
     onLang(() => {
@@ -34,8 +65,6 @@ export const canvasTexture = (width, height, paint, colour = true) => {
       paint(g, width, height);
       texture.needsUpdate = true;
     });
-  if (colour) texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
   return texture;
 };
 

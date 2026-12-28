@@ -31,7 +31,7 @@ export function buildKey(kit, parent, { label, colour, sign }) {
   const cap = basic({ color: colour, toneMapped: false });
   put(ringOf(0.0222, 0.0195, 0.0045, 0.0005), cap);
   const press = put(disc(0.019, 0.007, 0.002), mats.smoked);
-  const map = tex(canvasTexture(256, 192, (c, w, h) => paint(c, w, h, label, sign)));
+  const map = tex(canvasTexture(256, 192, (c, w, h) => paint(c, w, h, label, sign), true, true));
   const light = basic({ ...glowParams, map, side: THREE.DoubleSide });
   put(new THREE.PlaneGeometry(0.1, 0.075), light, 0.058, -0.008).rotation.x = -0.5;
   // (An easy box to aim at.)
@@ -117,7 +117,7 @@ export function buildSegment(kit, parent, { label, colour, sign, angle, half, ra
     g.textAlign = 'center';
     g.fillText(text, w / 2, 228, 490);
   };
-  const map = tex(canvasTexture(512, 256, (g, w, h) => paint(g, w, h, label, sign)));
+  const map = tex(canvasTexture(512, 256, (g, w, h) => paint(g, w, h, label, sign), true, true));
   const light = basic({ ...glowParams, map });
   lying(new THREE.PlaneGeometry(0.1, 0.05).rotateX(-Math.PI / 2), light, 0.0049, cap).position.z = middle;
   const aim = lying(new THREE.BoxGeometry(2 * half * middle, 0.03, KEY_OUT - KEY_IN), mats.black, 0.01);

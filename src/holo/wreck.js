@@ -286,7 +286,11 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   // Held to the wall behind it by one pin (the room's place) only, a sheet swings round it (radians) and hangs there.
   const hang = (piece, pin, angle) => (piece.swing = { pin: pin.clone(), angle, t: 0, from: piece.group.position.clone(), turned: piece.group.quaternion.clone() });
   const drop = piece => {
+    const at = pieces.indexOf(piece);
+    if (at < 0) return; // (gone already)
+    pieces.splice(at, 1);
     physics.lose(piece.body);
+    piece.body = null;
     piece.group.removeFromParent();
     piece.group.traverse(x => {
       if (!x.geometry || x.userData.lent) return;
@@ -294,14 +298,17 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
       if (x.userData.shares) Object.keys(x.geometry.attributes).forEach(k => x.geometry.deleteAttribute(k));
       x.geometry.dispose();
     });
-    pieces.splice(pieces.indexOf(piece), 1);
   };
   // Everything can be cut again and again; when there are too many bits, the least of those lying about goes.
-  const thin = () => {
+  // (keep: not that one, it is about to be cut.)
+  const thin = (keep = null) => {
     while (pieces.length >= PIECES) {
-      const idle = pieces.filter(p => !p.fixed && p.still && !p.whole);
-      if (!idle.length) return;
-      drop(idle.reduce((least, p) => (p.size.length() < least.size.length() ? p : least)));
+      // (Those at rest first. Blow upon blow nothing ever rests: then any that has been down for a while.)
+      const loose = pieces.filter(p => !p.fixed && !p.whole && p !== keep);
+      const idle = loose.filter(p => p.still);
+      const spare = idle.length ? idle : loose.filter(p => p.age > 0.8);
+      if (!spare.length) return;
+      drop(spare.reduce((least, p) => (p.size.length() < least.size.length() ? p : least)));
     }
   };
   const land = (piece, speed) => {
@@ -1015,7 +1022,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
   // In two, where the blade went. `foot`: a place (the room's) the half that stays is fixed at; none: the lower one stays.
   const sever = (object, blow, { kind, foot = null, both = false, sheet = false, home = null, still = null, chain = null, along = null, hit = null, local = false, stands = false, pins = null, from = null, plain = false } = {}) => {
     room.updateWorldMatrix(true, false);
-    thin();
+    thin(object.userData.piece);
     const sources = sourcesOf(object);
     const held = chain && hit ? linked(sources, chain, along, blow.plane, hit) : -1;
     if (local && hit && foot) {
@@ -1185,10 +1192,11 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     if (times < (long < 0.22 ? 1 : 2)) return false;
     const wide = box.clone().expandByScalar(0.006);
     const deep = long < 0.22 ? box.clone().expandByScalar(0.0005) : null; // (what reaches into a small one is fixed on it too: a mug's handle)
-    const base = thingOf(object)?.object ?? null;
+    // (What was cut before and lies about there is none of it, though it belongs to no thing either.)
+    const base = thingOf(object);
     const taken = [];
     around(box.getCenter(new THREE.Vector3()), long, wide).forEach(({ mesh: other, matrix }) => {
-      if ((thingOf(other)?.object ?? null) !== base || other.userData.fast) return;
+      if (thingOf(other) !== base || other.userData.fast) return;
       const ranges = [];
       (other.userData.parts ?? (other.geometry.index ? [] : [[0, other.geometry.attributes.position.count]])).forEach(r => {
         const mine = other === object && r[0] === (range?.[0] ?? 0);
@@ -1218,7 +1226,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         if (mine.length) (sources.push({ mesh: mark, ranges: mine, matrix }), wiped.push([mark, mine]));
       });
     });
-    const studs = studsOn(off, of?.object ?? null);
+    const studs = studsOn(off, of);
     sources.push(...studs);
     const halves = slice(sources, plane, of && !of.plain ? coreOf : solidly);
     taken.forEach(([from, ranges]) => {
@@ -1277,7 +1285,7 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
     const all = hulls.reduce((box, { low, high }) => box.expandByPoint(a.fromArray(low)).expandByPoint(a.fromArray(high)), new THREE.Box3()).expandByScalar(0.006);
     const walk = x => {
       if (!x.visible || x.userData.wreck || x.userData.spared) return;
-      if (x.isInstancedMesh && x.layers.mask && !isGlow(x.material) && x.material.userData.kind !== 'leaf' && (thingOf(x)?.object ?? null) === base) {
+      if (x.isInstancedMesh && x.layers.mask && !isGlow(x.material) && x.material.userData.kind !== 'leaf' && thingOf(x) === base) {
         const matrix = toRoom(x);
         const which = new Set();
         for (let i = 0; i < x.count; i++) {
@@ -1550,7 +1558,8 @@ export function buildWreck(kit, room, { elsewhere = [], roaming = () => [] } = {
         play(which ? `${name}-${1 + Math.floor(Math.random() * which)}` : name, { at: room.localToWorld(hit.p.clone()), volume: volume * (stab ? 0.75 : 1), rate: rate * (stab ? 1.15 : 1), near: 2, every: 0.03, wait: order * 0.02 });
       }
       if (it.group) {
-        // A piece already lying there: cut again, or pushed.
+        // A piece already lying there: cut again, or pushed. (Unless it has just made room for others.)
+        if (!pieces.includes(it)) return;
         const long = Math.max(it.size.x, it.size.y, it.size.z);
         if (it.still || !it.sheet || !stab) {
           if (!stab && !it.whole && long > (it.sheet ? 0.03 : 0.05)) {

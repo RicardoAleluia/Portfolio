@@ -3,17 +3,18 @@
  *   'high'    a real graphics card: the room as it was made, nothing taken away
  *   'medium'  graphics that share the processor's memory (Intel Iris and UHD, most laptops)
  *   'low'     phones, tablets and the weakest computers
- *   'none'    no WebGL 2, or not even 'low' got through: the same content as a plain page (TextMode)
+ *   'least'   phones with little memory or an entry-level chip: the same room, with half of what 'low' keeps
+ *   'none'    no WebGL 2, or not even 'least' got through: the same content as a plain page (TextMode)
  *
  * A computer that isn't recognised is taken for a good one: only what is known to be weak is spared.
- * ?qualidade=alta|media|baixa|auto in the address settles it by hand (and is remembered).
+ * ?qualidade=alta|media|baixa|minima|auto in the address settles it by hand (and is remembered).
  */
-const NAMES = { alta: 'high', media: 'medium', baixa: 'low', high: 'high', medium: 'medium', low: 'low' };
-const ORDER = ['high', 'medium', 'low', 'none'];
+const NAMES = { alta: 'high', media: 'medium', baixa: 'low', minima: 'least', high: 'high', medium: 'medium', low: 'low', least: 'least' };
+const ORDER = ['high', 'medium', 'low', 'least', 'none'];
 const CHOSEN = 'portfolio-qualidade';
 const TRYING = 'portfolio-a-abrir'; // (the tier in front of the visitor: still there when the page opens again, it was killed at it)
 const CUTS = 'portfolio-cortes'; // (at which tier the last visits were cut short, and how many in a row)
-const FELL = 'portfolio-caiu-2'; // (the best tier this machine is known to get through, and when that was found)
+const FELL = 'portfolio-caiu-3'; // (the best tier this machine is known to get through, and when that was found)
 const FORGET = 14 * 24 * 3600 * 1000;
 const LATELY = 10 * 60 * 1000;
 
@@ -49,14 +50,19 @@ const cardName = () => {
   }
 };
 
+// Entry-level phone chips: Adreno up to the 610s, the small Malis (400s, T, G3x, G5x) and PowerVR's GE.
+const WEAK = /adreno[^\d]*([345]\d\d|6[01]\d)\b|mali-(\d|t\d|g[35]\d\b)|powervr.*\bge\d/i;
+
 /** Exported to be tried on its own: name of the card → tier, for a computer (touch: false) or a phone. */
 export const tierOf = (name, { touch = false, memory = 8 } = {}) => {
   if (name === null) return 'none';
   // (Drawn by the processor alone.)
-  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) return 'low';
+  if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(name)) return 'least';
   const least = memory <= 4 ? 'low' : 'medium';
   // (Snapdragon laptops have a phone's name for a card, but it does what a laptop's does.)
   if (!touch && /adreno.*direct3d/i.test(name)) return least;
+  // (Of memory the browser only tells the nearest of 2, 4 and 8 GB, and an iPhone nothing at all.)
+  if (touch && (memory <= 4 || WEAK.test(name))) return 'least';
   if (touch || /adreno|mali|powervr|immortalis|xclipse|videocore|tegra/i.test(name)) return 'low';
   if (/nvidia|geforce|quadro|\brtx\b|\bgtx\b/i.test(name)) return /\bmx ?\d{3}|\bgt ?\d{3,4}m?\b|geforce ?\d{3}(m|mx|a)?\b/i.test(name) ? least : 'high';
   // (Arc is a card of its own with a letter and its figures, A770M or B580; the rest of it comes inside the processor.)
@@ -118,12 +124,14 @@ export const TOUCH = settled.touch;
 /** (Whether it is as it is because the room gave up here, and not for want of a card.) */
 export const FALLEN = read(FELL) !== null || Boolean(window.history.state?.again);
 // (For the style sheets.)
-document.documentElement.dataset.tier = TIER;
+document.documentElement.dataset.tier = TIER === 'least' ? 'low' : TIER;
 if (TOUCH) document.documentElement.dataset.touch = '';
 export const isHigh = TIER === 'high';
-export const isLow = TIER === 'low';
-/** One of the three, by the tier: byTier(as it was made, medium, low). */
-export const byTier = (high, medium, low) => (TIER === 'high' ? high : TIER === 'medium' ? medium : low);
+export const isLeast = TIER === 'least';
+/** (Whatever 'low' goes without, 'least' does too.) */
+export const isLow = TIER === 'low' || isLeast;
+/** One of them, by the tier: byTier(as it was made, medium, low, least: as low unless told). */
+export const byTier = (high, medium, low, least = low) => (TIER === 'high' ? high : TIER === 'medium' ? medium : isLeast ? least : low);
 
 // While the room is being opened in front of the visitor a mark is kept of it, renewed all along, so that being closed by
 // the machine (no goodbye, no error: the page is simply gone) can be told from being left.

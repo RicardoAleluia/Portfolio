@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { subscribe } from './lib/loop';
 import { mouseHeld, releaseMouse, takeMouse } from './lib/mouse';
-import { byTier, isHigh, isLow, TOUCH } from './lib/tier';
+import { byTier, isHigh, isLeast, isLow, TOUCH } from './lib/tier';
 import './lib/textures';
 import { buildPad, COLORS, FLOOR, makeMaterials, solidify } from './holo/materials';
 import { forgetShapes } from './holo/kit';
@@ -233,8 +233,11 @@ export default function HoloScene(props) {
       if (!(image instanceof HTMLImageElement) || !made.every(t => t.flipY === made[0].flipY && !t.premultiplyAlpha)) return null;
       try {
         const file = await (await fetch(image.currentSrc || image.src, { cache: 'force-cache' })).blob();
-        const bitmap = await createImageBitmap(file, { imageOrientation: made[0].flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-        return bitmap.width === image.naturalWidth && bitmap.height === image.naturalHeight ? bitmap : null;
+        const [w, h] = [image.naturalWidth, image.naturalHeight];
+        const k = isLeast ? Math.min(1, 640 / Math.max(w, h)) : 1;
+        const smaller = k < 1 ? { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: 'medium' } : {};
+        const bitmap = await createImageBitmap(file, { imageOrientation: made[0].flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...smaller });
+        return k < 1 || (bitmap.width === w && bitmap.height === h) ? bitmap : null;
       } catch {
         return null;
       }
@@ -251,7 +254,12 @@ export default function HoloScene(props) {
     };
     // What decides which shader draws a thing: two alike need no second look.
     const kindOf = o => `${[o.material].flat().map(m => m.uuid)}|${o.type}|${o.isInstancedMesh}|${!!o.instanceColor}|${o.receiveShadow}|${Object.keys(o.geometry?.attributes ?? {})}`;
+    // The weakest go without what only shows from close by: the grain of things, their varnish and nap.
+    const plain = root => root.traverse(o => o.material && [o.material].flat().forEach(m => {
+      if (m.isMeshStandardMaterial) Object.assign(m, { normalMap: null, bumpMap: null }, m.isMeshPhysicalMaterial && { clearcoat: 0, sheen: 0 });
+    }));
     const warmUp = async () => {
+      if (isLeast) plain(scene), setup.simplify(true);
       setup.fitWall(ROOM_HALF / SETUP_SCALE, (ROOM_DEPTH - ROOM_FRONT) / SETUP_SCALE, ROOM_HIGH / SETUP_SCALE);
       const target = new THREE.WebGLRenderTarget(64, 36, { type: THREE.HalfFloatType });
       // Twice over: what the polished floor mirrors is drawn into a picture, with shaders of its own.
@@ -690,7 +698,7 @@ export default function HoloScene(props) {
       quality.easy = 0;
       quality.quiet = 3;
       // (The weaker machines' mirror costs next to nothing: it is the last to go.)
-      setup.simplify(step >= (isHigh ? 2 : 4));
+      setup.simplify(isLeast || step >= (isHigh ? 2 : 4));
       const scale = (isHigh ? [1, 0.8, 0.8, 0.65, 0.5] : [1, 0.88, 0.76, 0.65, 0.5])[step];
       if (scale === quality.scale) return;
       quality.scale = scale;
@@ -727,7 +735,7 @@ export default function HoloScene(props) {
     const resize = () => {
       size.width = Math.max(1, mount.clientWidth);
       size.height = Math.max(1, mount.clientHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5) * quality.scale);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLeast ? 1.2 : 1.5) * quality.scale);
       renderer.setSize(size.width, size.height, false);
     };
     const onLost = event => {

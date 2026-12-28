@@ -5,7 +5,7 @@ import { lang, setLang } from './i18n';
 export default function Languages({ ref, gone }) {
   return (
     <div ref={ref} role="group" aria-label="Língua do portfolio">
-      {[['pt', 'Português'], ['en', 'English']].map(([id, name]) => (
+      {[['en', 'English'], ['pt', 'Português']].map(([id, name]) => (
         <button key={id} type="button" className="enter-btn" data-ui translate="no" lang={id} aria-label={name} aria-pressed={lang() === id} disabled={gone} onClick={() => setLang(id)} />
       ))}
     </div>

@@ -10,9 +10,9 @@ const first = () => {
     const said = window.localStorage.getItem(KEY);
     if (said === 'pt' || said === 'en') return said;
   } catch {
-    // (No storage: by the browser's own language.)
+    // (No storage: in English, as for anyone who hasn't chosen.)
   }
-  return (navigator.language ?? 'pt').toLowerCase().startsWith('pt') ? 'pt' : 'en';
+  return 'en';
 };
 let now = first();
 const listeners = new Set();
