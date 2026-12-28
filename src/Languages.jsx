@@ -1,22 +1,18 @@
 import { lang, setLang } from './i18n';
 import './Languages.css';
 
-// The two flags, drawn (3:2).
+// The two flags (3:2), drawn in light as the letters are: one blue, by how bright each colour is.
 const Portugal = () => (
   <svg viewBox="0 0 60 40" aria-hidden="true">
-    <path fill="#046a38" d="M0 0h24v40H0z" />
-    <path fill="#da291c" d="M24 0h36v40H24z" />
-    <g fill="none" stroke="#ffe900" strokeWidth="1.3">
-      <circle cx="24" cy="20" r="9.3" />
-      <ellipse cx="24" cy="20" rx="9.3" ry="3.2" />
-      <ellipse cx="24" cy="20" rx="3.6" ry="9.3" />
-      <path d="M17.4 13.400c4 2.7 9.2 2.7 13.2 0M17.4 26.600c4-2.7 9.2-2.7 13.2 0" />
+    <path fill="#0d3d57" d="M0 0h24v40H0z" />
+    <path fill="#3a94c4" d="M24 0h36v40H24z" />
+    <g fill="none" stroke="#d8f5ff" strokeWidth="1.6">
+      <circle cx="24" cy="20" r="9.6" />
+      <ellipse cx="24" cy="20" rx="9.6" ry="3.2" />
+      <path d="M17.2 13.200c4 2.7 9.600 2.7 13.600 0M17.2 26.800c4-2.7 9.600-2.7 13.600 0" />
     </g>
-    <path fill="#da291c" stroke="#fff" strokeWidth=".6" d="M18.6 14.200h10.800v7.200a5.4 5.4 0 0 1-10.8 0z" />
-    <path fill="#fff" d="M20.5 16h7v5.300a3.5 3.5 0 0 1-7 0z" />
-    <g fill="#003da5">
-      <path d="M23.2 16.700h1.600v1.500a.8.8 0 0 1-1.6 0zM23.2 19.200h1.600v1.500a.8.8 0 0 1-1.6 0zM23.2 21.700h1.600v1.500a.8.8 0 0 1-1.6 0zM21 19.200h1.600v1.500a.8.8 0 0 1-1.6 0zM25.4 19.200h1.600v1.500a.8.8 0 0 1-1.6 0z" />
-    </g>
+    <path fill="#0d3d57" stroke="#d8f5ff" strokeWidth="1.2" d="M18.6 14.200h10.800v7.200a5.4 5.4 0 0 1-10.8 0z" />
+    <path fill="#d8f5ff" d="M21.2 16.400h5.600v4.900a2.8 2.8 0 0 1-5.600 0z" />
   </svg>
 );
 const Britain = () => (
@@ -24,11 +20,11 @@ const Britain = () => (
     <clipPath id="flag-half">
       <path d="M30 20h30v20zM30 20v20H0zM30 20H0V0zM30 20V0h30z" />
     </clipPath>
-    <path fill="#012169" d="M0 0h60v40H0z" />
-    <path stroke="#fff" strokeWidth="8" d="m0 0 60 40M60 0 0 40" />
-    <path stroke="#c8102e" strokeWidth="5.4" clipPath="url(#flag-half)" d="m0 0 60 40M60 0 0 40" />
-    <path stroke="#fff" strokeWidth="13.3" d="M30 0v40M0 20h60" />
-    <path stroke="#c8102e" strokeWidth="8" d="M30 0v40M0 20h60" />
+    <path fill="#0d3d57" d="M0 0h60v40H0z" />
+    <path stroke="#d8f5ff" strokeWidth="8" d="m0 0 60 40M60 0 0 40" />
+    <path stroke="#3a94c4" strokeWidth="5.4" clipPath="url(#flag-half)" d="m0 0 60 40M60 0 0 40" />
+    <path stroke="#d8f5ff" strokeWidth="13.3" d="M30 0v40M0 20h60" />
+    <path stroke="#3a94c4" strokeWidth="8" d="M30 0v40M0 20h60" />
   </svg>
 );
 

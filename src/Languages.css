@@ -4,7 +4,7 @@
   left: 50%;
   z-index: 30;
   display: flex;
-  gap: 12px;
+  gap: clamp(14px, 2vw, 30px);
   margin-top: clamp(14px, 3vh, 34px);
   transform: translateX(-50%);
   animation: languages-in 0.9s ease 0.5s both;
@@ -24,41 +24,111 @@
   animation: none;
 }
 
+/* Written in light, as the title and ENTRAR: rows of it, a blue glow, brackets round the one chosen. */
 .languages button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 15px 9px 10px;
-  border: 1px solid rgba(125, 211, 252, 0.22);
-  border-radius: 10px;
-  background: rgba(6, 14, 22, 0.62);
-  color: #a9bdca;
-  font: 500 14px/1 'Space Grotesk', system-ui, sans-serif;
+  position: relative;
+  padding: 11px 18px;
+  border: 0;
+  background: none;
+  color: #7cc6ea;
+  font: 600 14px/1 'Space Grotesk', system-ui, sans-serif;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  outline: none;
+  filter: drop-shadow(0 0 5px rgba(40, 150, 220, 0.55));
+  opacity: 0.72;
+  transition: opacity 0.2s ease, color 0.2s ease, filter 0.2s ease;
+}
+
+.languages svg,
+.languages span {
+  display: inline-block;
+  vertical-align: middle;
+  -webkit-mask: repeating-linear-gradient(#000 0 2px, rgba(0, 0, 0, 0.42) 2px 3px);
+  mask: repeating-linear-gradient(#000 0 2px, rgba(0, 0, 0, 0.42) 2px 3px);
 }
 
 .languages svg {
   width: 33px;
   height: 22px;
-  border-radius: 3px;
-  opacity: 0.62;
-  transition: opacity 0.2s ease;
+  margin-right: 12px;
+}
+
+.languages span {
+  padding: 4px 0;
+}
+
+.languages button::before,
+.languages button::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 7px;
+  border: 1.5px solid #5cc4f5;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.languages button::before {
+  left: 0;
+  border-right: 0;
+  transform: translateX(6px);
+}
+
+.languages button::after {
+  right: 0;
+  border-left: 0;
+  transform: translateX(-6px);
 }
 
 .languages button:hover,
 .languages button:focus-visible,
 .languages button[aria-pressed='true'] {
-  color: #f2fbff;
-  border-color: rgba(125, 211, 252, 0.75);
-  outline: none;
-}
-
-.languages button[aria-pressed='true'] {
-  background: rgba(20, 54, 74, 0.72);
-}
-
-.languages button:hover svg,
-.languages button[aria-pressed='true'] svg {
+  color: #d3f3ff;
+  filter: drop-shadow(0 0 3px rgba(110, 205, 255, 0.7)) drop-shadow(0 0 10px rgba(30, 140, 220, 0.8));
   opacity: 1;
+}
+
+.languages button:focus-visible::before,
+.languages button:focus-visible::after,
+.languages button[aria-pressed='true']::before,
+.languages button[aria-pressed='true']::after {
+  opacity: 0.9;
+  transform: none;
+}
+
+/* (Now and then the light slips, as the title's does.) */
+@media (prefers-reduced-motion: no-preference) {
+  .languages button > * {
+    animation: languages-slip 6.5s steps(1) infinite;
+  }
+
+  .languages button:last-child > * {
+    animation-delay: -3.1s;
+  }
+}
+
+@keyframes languages-slip {
+  0%,
+  95.5%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+
+  96% {
+    transform: translateX(-2px) skewX(-7deg);
+    opacity: 0.75;
+  }
+
+  97.5% {
+    transform: translateX(2px);
+  }
+
+  98.5% {
+    transform: none;
+    opacity: 0.6;
+  }
 }
