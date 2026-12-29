@@ -7,7 +7,7 @@ export const profile = {
   name: 'Ricardo',
   fullName: 'Ricardo Miguel Brás Aleluia',
   knownAs: 'Ricardo Aleluia', // (como te procuram)
-  role: 'Full-Stack Developer',
+  role: 'Full-Stack Developer e Empreendedor',
   tagline: 'Construo software de ponta a ponta: web, mobile, backend, sistemas, 3D e produto.',
   location: 'Portugal',
   timeZone: 'Europe/Lisbon',

@@ -86,6 +86,7 @@ export const EN = {
 
   // --- Who
   'Construo software de ponta a ponta: web, mobile, backend, sistemas, 3D e produto.': 'I build software end to end: web, mobile, backend, systems, 3D and product.',
+  'Full-Stack Developer e Empreendedor': 'Full-Stack Developer & Entrepreneur',
   'A construir a Lusora': 'Building Lusora',
   'Base': 'Based in',
   'Formação': 'Education',

@@ -648,8 +648,8 @@ function drawCard(ctx, w, h, [name = '', role = '', email = '', links = ''] = []
   ctx.fillText(name, 170, 330, w - 560);
   ctx.fillStyle = '#7dd3fc';
   ctx.font = mono(600, 42);
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '10px';
-  ctx.fillText(role.toUpperCase(), 174, 410, w - 560);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '6px';
+  ctx.fillText(role.toUpperCase(), 174, 410, w - 344);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   // Divider.
   const rule = ctx.createLinearGradient(170, 0, w - 170, 0);

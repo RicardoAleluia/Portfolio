@@ -109,6 +109,7 @@
 }
 
 .home-head small {
+  text-wrap: balance;
   display: block;
   color: #ffffffc7;
   font-weight: 500;

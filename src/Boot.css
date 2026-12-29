@@ -243,6 +243,7 @@ html[data-tier='low'] .boot-plane i {
   letter-spacing: 0.34em;
   margin-right: -0.34em;
   text-transform: uppercase;
+  text-wrap: balance;
   font-size: 10.5px;
 }
 
