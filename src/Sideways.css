@@ -17,6 +17,26 @@
   -webkit-user-select: none;
 }
 
+/* (Under a finger that scrolls the page.) */
+.sideways.is-swipe {
+  gap: 14px;
+  touch-action: pan-y;
+}
+
+.sideways.is-swipe p {
+  max-width: none;
+}
+
+/* (iPhone: down the page there is nothing, but going there puts the browser's bars away.) */
+html.is-long.is-locked {
+  overflow: visible;
+  scroll-snap-type: none;
+}
+
+html.is-long body {
+  min-height: 300vh;
+}
+
 /* The whole screen breathes with it. */
 .sideways::before {
   content: '';
@@ -61,6 +81,30 @@
 
 .sideways-phone i:last-child {
   bottom: 14px;
+}
+
+/* A finger going up, and the way it went. */
+.sideways-finger {
+  align-self: end;
+  position: relative;
+  width: 34px;
+  height: 112px;
+  border-radius: 17px;
+  background: linear-gradient(to top, transparent, rgb(125 211 252 / 0.34));
+}
+
+.sideways-finger i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 34px;
+  height: 34px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: rgb(125 211 252 / 0.5);
+  translate: 0 -78px;
+  animation: sideways-swipe 1.5s ease-in-out infinite;
 }
 
 .sideways p {
@@ -144,6 +188,25 @@
   }
 }
 
+@keyframes sideways-swipe {
+  0% {
+    translate: 0 0;
+    opacity: 0;
+  }
+  18% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  70% {
+    translate: 0 -78px;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 -78px;
+    opacity: 0;
+  }
+}
+
 @keyframes sideways-sticks {
   0%,
   38% {
@@ -158,7 +221,8 @@
 @media (prefers-reduced-motion: reduce) {
   .sideways::before,
   .sideways-phone,
-  .sideways-phone i {
+  .sideways-phone i,
+  .sideways-finger i {
     animation: none;
   }
 }

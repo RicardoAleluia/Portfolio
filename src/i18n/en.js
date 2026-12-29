@@ -493,6 +493,7 @@ export const EN = {
   'Roda o telemóvel para uma melhor experiência': 'Turn your phone sideways for a better experience',
   'Se o ecrã não rodar, desliga o bloqueio de rotação do telemóvel.': 'If the screen doesn’t turn, switch off your phone’s rotation lock.',
   'Continuar mesmo assim': 'Continue anyway',
+  'Desliza para cima para ecrã inteiro': 'Swipe up for full screen',
   'Afasta dois dedos para ver de mais perto': 'Spread two fingers to look closer',
   'Tentar abrir a sala em 3D': 'Try to open the room in 3D',
 

@@ -23,7 +23,8 @@ import { CARD, FALLEN, isHigh, openAgain, opening, TIER, TOUCH } from './lib/tie
 import { useLang } from './i18n';
 import Languages from './Languages';
 import Touch from './Touch';
-import Sideways, { keepSideways, PHONE } from './Sideways';
+import Sideways, { Swipe } from './Sideways';
+import { barsShown, CAN_FILL, fill, PHONE } from './lib/fullscreen';
 import { useMedia } from './lib/media';
 
 // The letters first: the room's signs and screens are painted with them as it is built. (Four seconds at most.)
@@ -73,6 +74,16 @@ function Experience() {
   // A phone has to be turned on its side (Sideways.jsx), but for one that can't be: that one stays as it is.
   const [stays, setStays] = useState(false);
   const upright = useMedia('(orientation: portrait)') && PHONE && !stays;
+  // And on an iPhone the browser's bars have to be scrolled away (but where they won't go).
+  const [bars, setBars] = useState(barsShown);
+  const [barred, setBarred] = useState(false);
+  useEffect(() => {
+    if (!PHONE || CAN_FILL) return undefined;
+    const update = () => setBars(barsShown());
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  const unready = upright || (bars && !barred);
   const night = useMemo(() => lisbonHour() < 6, []);
 
   const viewRef = useRef(null);
@@ -365,22 +376,32 @@ function Experience() {
     document.activeElement?.blur?.();
     // Only now does the page take the mouse and the whole screen: while it loads, both are the visitor's.
     // (The mouse first: asking for the screen uses up the click.)
-    const page = document.documentElement;
     takeMouse();
-    if (!document.fullscreenElement) page.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
+    fill();
     setGoing(true);
-    if (!upright) setStarted(true);
+    if (!unready) setStarted(true);
     controlRef.current?.wake();
-  }, [upright]);
+  }, [unready]);
   useEffect(() => {
-    if (!going || upright) return undefined;
-    setStarted(true);
-    if (!PHONE || stays) return undefined;
-    // (On its side, there it is kept.)
-    keepSideways();
-    document.addEventListener('fullscreenchange', keepSideways);
-    return () => document.removeEventListener('fullscreenchange', keepSideways);
-  }, [going, upright, stays]);
+    if (going && !unready) setStarted(true);
+  }, [going, unready]);
+  // From then on a phone keeps the whole screen: lost (as it is turned, or on coming back from another app), it is taken
+  // again as the phone turns or at the next touch.
+  useEffect(() => {
+    if (!PHONE || !going) return undefined;
+    if (!CAN_FILL) {
+      // (Sideways.css: there is something to scroll.)
+      document.documentElement.classList.add('is-long');
+      return () => document.documentElement.classList.remove('is-long');
+    }
+    const turned = window.screen.orientation;
+    turned?.addEventListener?.('change', fill);
+    window.addEventListener('pointerup', fill, true);
+    return () => {
+      turned?.removeEventListener?.('change', fill);
+      window.removeEventListener('pointerup', fill, true);
+    };
+  }, [going]);
   // --- Bug asteroids, out in space -------------------------------------------------------------
   const gameRef = useRef(null);
   const [game, setGame] = useState(null);
@@ -791,9 +812,10 @@ function Experience() {
         </div>
       )}
       {touch && started && formed && (
-        <Touch on={locked && !desktop && !openItem && !screen && !upright} controlRef={controlRef} setupRef={setupRef} aimed={aimed} closeUp={closeUp} scope={Boolean(scope)} sword={sword} harmed={harmed} remote={remote} seated={Boolean(seated)} />
+        <Touch on={locked && !desktop && !openItem && !screen && !unready} controlRef={controlRef} setupRef={setupRef} aimed={aimed} closeUp={closeUp} scope={Boolean(scope)} sword={sword} harmed={harmed} remote={remote} seated={Boolean(seated)} />
       )}
       {upright && entered && (going || started) && <Sideways onStay={() => setStays(true)} />}
+      {!upright && unready && entered && (going || started) && !desktop && !openItem && !screen && <Swipe onScrolled={() => (barsShown() ? setBarred(true) : setBars(false))} />}
       {!touch && !reduce && !locked && <Cursor />}
 
       <main className="sr-only">
