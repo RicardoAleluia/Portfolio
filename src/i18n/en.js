@@ -1,5 +1,13 @@
 // The English of the portfolio, by the Portuguese it stands for ({}: whatever comes there, itself translated if it can be).
 export const EN = {
+  // --- The way in, and the plain page
+  'A versão simples: quem sou, o que faço e como falar comigo.': 'The simple version: who I am, what I do and how to reach me.',
+  'A versão em 3D: um escritório por onde podes andar. Demora um pouco a carregar.': 'The 3D version: an office you can walk around. It takes a little while to load.',
+  'A abrir…': 'Opening…',
+  'Não deu para carregar. Clica para tentar outra vez.': 'It could not be loaded. Click to try again.',
+  'Abrir o escritório em 3D': 'Open the 3D office',
+  'A sala em 3D precisa de WebGL 2, que este browser não tem.': 'The 3D room needs WebGL 2, which this browser does not have.',
+  'A sala em 3D não abriu neste aparelho.': 'The 3D room did not open on this device.',
   // --- Loading, entering, moving about
   'A carregar a página': 'Loading the page',
   'A trazer as texturas': 'Fetching the textures',

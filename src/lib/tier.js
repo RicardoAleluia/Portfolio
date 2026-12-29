@@ -4,7 +4,7 @@
  *   'medium'  graphics that share the processor's memory (Intel Iris and UHD, most laptops)
  *   'low'     phones, tablets and the weakest computers
  *   'least'   phones with little memory or an entry-level chip: the same room, with half of what 'low' keeps
- *   'none'    no WebGL 2, or not even 'least' got through: the same content as a plain page (TextMode)
+ *   'none'    no WebGL 2, or not even 'least' got through: the same content as a plain page (Info)
  *
  * A computer that isn't recognised is taken for a good one: only what is known to be weak is spared.
  * ?qualidade=alta|media|baixa|minima|auto in the address settles it by hand (and is remembered).

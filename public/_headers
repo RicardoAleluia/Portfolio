@@ -15,3 +15,5 @@
   Cache-Control: public, max-age=86400
 /video/*
   Cache-Control: public, max-age=86400
+/inicio/*
+  Cache-Control: public, max-age=86400

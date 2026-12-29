@@ -4,6 +4,11 @@
 
 O meu portfolio é um escritório em 3D, no browser. Anda-se por ele à vontade, e cada objeto mostra uma parte do meu trabalho.
 
+À entrada, o ecrã divide-se em dois:
+
+- **My info** (`/#info`): a versão simples, uma página com quem sou, o que faço e os contactos. Abre logo, sem carregar nada do 3D.
+- **Aleluia Labs** (`/#labs`): o escritório em 3D. Só começa a carregar quando se escolhe.
+
 ![O escritório: bancada com braços robóticos, robô-guia, núcleo e secretária](docs/sala.webp)
 
 ## O que há na sala
@@ -77,12 +82,13 @@ npm run preview  # mostra a versão final
 | `src/content.js` | Perfil, projetos e contactos |
 | `src/skills.js`, `src/areas.js` | Competências, disciplinas e áreas de trabalho |
 | `src/i18n/en.js` | O inglês de todos os textos |
+| `src/Home.jsx`, `Info.jsx` | A entrada dividida em dois e a página My info |
 | `src/holo/office.js` | Monta a sala; cada objeto tem o seu ficheiro em `src/holo/` |
 | `src/holo/city.js` | A cidade |
 | `src/lib/tier.js` | Decide o nível de qualidade |
 | `src/holo/wreck.js`, `slice.js`, `physics.js` | Cortes, pedaços e física |
 | `src/pc/` | As aplicações do computador |
-| `tools/` | Preparação dos dados da cidade, do modelo da mão e das texturas dos telemóveis |
+| `tools/` | Preparação dos dados da cidade, do modelo da mão e das texturas dos telemóveis; desenho da rede neuronal do My info |
 | `worker/` | O que corre na Cloudflare |
 
 Um projeto que ainda tenha `[preencher]` não aparece na versão final. Um texto mudado em português precisa do seu inglês em `src/i18n/en.js`; sem ele, aparece em português nas duas línguas. Uma textura nova ou mudada precisa da sua versão pequena: `python tools/build-small.py` (com o Pillow).
@@ -101,7 +107,9 @@ Um projeto que ainda tenha `[preencher]` não aparece na versão final. Um texto
 
 My portfolio is a 3D office that runs in the browser. You walk around it freely, and each object shows a part of my work: a working computer, a project table with the whole room in miniature, robotic arms that come apart, a guide robot, and a balcony over Manhattan built from OpenStreetMap data. There is also a sword that really cuts things; `C` puts them back together.
 
-The room, the furniture and the robots are modelled in code with three.js, with React for the interface and Rapier for the physics. The site is in Portuguese and English: pick a flag on the start screen.
+The site opens on a screen split in two. **My info** (`/#info`) is a plain page with who I am, what I do and how to reach me, and loads nothing of the 3D. **Aleluia Labs** (`/#labs`) is the office, which only starts loading once it is chosen.
+
+The room, the furniture and the robots are modelled in code with three.js, with React for the interface and Rapier for the physics. The site is in Portuguese and English; the first screen has the switch.
 
 To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things. On a phone, the left thumb walks, another finger looks around and a tap uses things.
 

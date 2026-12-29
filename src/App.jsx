@@ -11,7 +11,7 @@ import HoloDesktop from './HoloDesktop';
 import BugScore from './BugScore';
 import { UNFOLD_TIME } from './lib/unfold';
 import HoloLabels from './HoloLabels';
-import TextMode from './TextMode';
+import Info, { About } from './Info';
 import { FADE_DEPTH, layout, PORTALS, ROOM_DEPTH, SHOWCASE, travelAt, UNFOLD_AT } from './layout';
 import { profile, stack } from './content';
 import { runCommand } from './commands';
@@ -67,13 +67,13 @@ class Safe extends Component {
     openAgain(Boolean(error?.heavy) || /webgl|allocation|out of memory/i.test(error?.message ?? ''));
   }
   render() {
-    return this.state.failed ? <TextMode again /> : this.props.children;
+    return this.state.failed ? <Info trouble="again" /> : this.props.children;
   }
 }
 
 export default function App() {
   // (No 3D on this machine: the same content, as a plain page.)
-  return TIER === 'none' ? <TextMode again={CARD !== null || FALLEN} /> : <Safe><Experience /></Safe>;
+  return TIER === 'none' ? <Info trouble={CARD !== null || FALLEN ? 'again' : 'card'} /> : <Safe><Experience /></Safe>;
 }
 
 function Experience() {
@@ -186,12 +186,12 @@ function Experience() {
     };
   }, []);
 
-  // Remember the section in the URL (#projetos) so a reload (or a shared link) comes back to it.
+  // Remember the section in the URL (#projetos; the first one is just #labs, see Home.jsx) so a reload (or a shared link) comes back to it.
   useEffect(() => {
     if (!entered) return;
     const url = new URL(window.location.href);
-    url.hash = section > 0 ? layout[section].id : '';
-    window.history.replaceState(window.history.state, '', url.hash ? url : url.pathname + url.search);
+    url.hash = section > 0 ? layout[section].id : 'labs';
+    window.history.replaceState(window.history.state, '', url);
   }, [section, entered]);
 
   const goToSection = useCallback(
@@ -790,7 +790,9 @@ function Experience() {
       )}
       {!touch && !reduce && !locked && <Cursor />}
 
-      <TextMode srOnly />
+      <main className="sr-only">
+        <About />
+      </main>
     </>
   );
 }

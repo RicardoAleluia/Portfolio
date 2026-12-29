@@ -1,14 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import './i18n';
 import { profile, sections } from './content';
-import TextMode from './TextMode';
+import { About } from './Info';
 
 // Run by the build alone (vite.config.js): what goes into index.html for those who read the page without opening it,
 // search engines first of all. In English, the language the page opens in.
 export const SITE = 'https://ricardoaleluia.com/';
 export const PHOTO = `${SITE}ricardo-aleluia.webp`;
 
-export const text = () => renderToStaticMarkup(<TextMode srOnly />);
+export const text = () => renderToStaticMarkup(<main className="sr-only"><About /></main>);
 
 /** Who the page is about, in the words search engines share (schema.org). */
 export const about = () => {
