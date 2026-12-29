@@ -108,7 +108,8 @@ export const onLang = listener => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-const sign = () => (document.documentElement.lang = now);
+// (No page around it when the build writes the text: prerender.jsx.)
+const sign = () => globalThis.document && (document.documentElement.lang = now);
 sign();
 export const setLang = to => {
   if (to === now) return;
@@ -124,7 +125,7 @@ export const setLang = to => {
 export const useLang = () => useSyncExternalStore(onLang, lang);
 
 // What is written on a canvas.
-const canvas = window.CanvasRenderingContext2D?.prototype;
+const canvas = globalThis.CanvasRenderingContext2D?.prototype;
 if (canvas && !canvas.speaks) {
   canvas.speaks = true;
   ['fillText', 'strokeText', 'measureText'].forEach(name => {

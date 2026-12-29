@@ -129,6 +129,7 @@ export const EN = {
 
   // --- The three areas
   'Área de competência': 'Area of expertise',
+  'Áreas de competência': 'What I do',
   'Interfaces e 3D': 'Interfaces and 3D',
   'O que as pessoas veem e usam.': 'What people see and use.',
   'Trato de tudo, do primeiro esboço ao site ou app no ar: desenho os ecrãs, programo-os e afino-os até serem rápidos, claros e fáceis de usar.': 'I handle everything, from the first sketch to the live site or app: I design the screens, code them and tune them until they are fast, clear and easy to use.',

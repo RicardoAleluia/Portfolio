@@ -84,3 +84,10 @@
     flex-direction: column;
   }
 }
+
+.text-photo {
+  flex: none;
+  width: 160px;
+  height: auto;
+  border-radius: 8px;
+}
