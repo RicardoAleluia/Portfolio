@@ -23,6 +23,7 @@ const CROUCH_EYE_Y = 0.88 / 2.8 - 0.5;
 const SEAT_EYE_Y = 1.2 / 2.8 - 0.5;
 const SEAT_OFFSET = 0.035;
 const LOOK_SPEED = 0.0022;
+const GAZE = { x: 2.3, y: 1.2 }; // radians a second, with the stick of a touch screen all the way
 const EYE_DISTANCE = 1.25;
 const FACE_API_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js';
 const MODELS_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
@@ -727,7 +728,8 @@ export const GridScan = ({
     // a fixed spot, only looking around) or 'focus' (at the screen).
     // glide eases the eye to a pose (x, z as walk.x / walk.z, yaw, pitch), then calls glide.then.
     // push: how far a thumb pushes the stick on a touch screen (x sideways, z forwards; 1: all the way), or null.
-    const walk = { x: 0, z: 0, vx: 0, vz: 0, keys: new Set(), push: null, yaw: 0, pitch: 0, mode: 'stand', eyeY: WALK_EYE_Y, glide: null, held: false, chair: null, saved: null };
+    // gaze: the same of the other stick, which turns the view (x to the right, y up); gx, gy: how fast it is turning.
+    const walk = { x: 0, z: 0, vx: 0, vz: 0, keys: new Set(), push: null, gaze: null, gx: 0, gy: 0, yaw: 0, pitch: 0, mode: 'stand', eyeY: WALK_EYE_Y, glide: null, held: false, chair: null, saved: null };
     const crouching = () => walk.keys.has('shift') && walk.mode === 'stand' && !walk.held && !walk.glide;
     // walk.z for an eye at room depth `depth` (the eye sits EYE_DISTANCE behind the window at camZ).
     const walkZFor = depth => depth - (camZ - unfold.dolly - EYE_DISTANCE);
@@ -1067,6 +1069,13 @@ export const GridScan = ({
           pan.z = sz;
         } else panning = true;
       }
+      // The stick that turns the view.
+      const eased = 1 - Math.exp(-dt / 0.07);
+      walk.gx += ((walk.gaze?.x ?? 0) - walk.gx) * eased;
+      walk.gy += ((walk.gaze?.y ?? 0) - walk.gy) * eased;
+      const gazing = Boolean(walk.gaze) || Math.abs(walk.gx) + Math.abs(walk.gy) > 1e-3;
+      if (gazing) swing((walk.gx * GAZE.x * dt) / LOOK_SPEED, (-walk.gy * GAZE.y * dt) / LOOK_SPEED);
+      else walk.gx = walk.gy = 0;
       // Walk (WASD / arrows), kept inside the room: a little off the walls, short of the back wall.
       let walking = false;
       {
@@ -1224,6 +1233,7 @@ export const GridScan = ({
         settling ||
         warpT < 1 ||
         walking ||
+        gazing ||
         opening ||
         panning ||
         Math.abs((s.travelRef?.current ?? 0) - camZ) > 1e-4 ||
@@ -1245,11 +1255,14 @@ export const GridScan = ({
       return { u, v, inside: u >= 0 && u <= 1 && v >= 0 && v <= 1 };
     };
 
-    const turn = (dx, dy) => {
+    const swing = (dx, dy) => {
       const s = settingsRef.current;
       if (!s.walkable || !mouseHeld() || walk.glide || (walk.held && walk.held !== 'look') || walk.mode === 'focus') return;
       walk.yaw += dx * LOOK_SPEED;
       walk.pitch = clamp(walk.pitch - dy * LOOK_SPEED, -1.1, 1.1);
+    };
+    const turn = (dx, dy) => {
+      swing(dx, dy);
       wake();
     };
     // (A touch screen makes up a mouse that jumps from one tap to the next: Touch.jsx turns the view there.)
@@ -1258,6 +1271,11 @@ export const GridScan = ({
     const push = (x, z) => {
       walk.push = x || z ? { x, z } : null;
       if (walk.push && walk.mode === 'rest' && !walk.glide && Math.hypot(x, z) > 0.6) standUp();
+      wake();
+    };
+
+    const gaze = (x, y) => {
+      walk.gaze = x || y ? { x, y } : null;
       wake();
     };
 
@@ -1530,7 +1548,7 @@ export const GridScan = ({
     resize();
     wakeRef.current = wake;
     const control = settingsRef.current.controlRef;
-    if (control) control.current = { wake, sit: sitDown, rest, stand: standUp, focus: focusScreen, unfocus, approach, rise, turn, push, slide };
+    if (control) control.current = { wake, sit: sitDown, rest, stand: standUp, focus: focusScreen, unfocus, approach, rise, turn, push, gaze, slide };
 
     return () => {
       if (control) control.current = null;

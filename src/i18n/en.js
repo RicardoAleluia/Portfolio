@@ -489,6 +489,10 @@ export const EN = {
   'Cima': 'Up',
   'Baixo': 'Down',
   'Arrasta para olhar à volta, anda com o polegar esquerdo e toca nas coisas para as usar': 'Drag to look around, walk with your left thumb and tap things to use them',
+  'Anda com o polegar esquerdo, olha à volta com o direito e toca nas coisas para as usar': 'Walk with your left thumb, look around with your right one and tap things to use them',
+  'Roda o telemóvel para uma melhor experiência': 'Turn your phone sideways for a better experience',
+  'Se o ecrã não rodar, desliga o bloqueio de rotação do telemóvel.': 'If the screen doesn’t turn, switch off your phone’s rotation lock.',
+  'Continuar mesmo assim': 'Continue anyway',
   'Afasta dois dedos para ver de mais perto': 'Spread two fingers to look closer',
   'Tentar abrir a sala em 3D': 'Try to open the room in 3D',
 

@@ -23,6 +23,8 @@ import { CARD, FALLEN, isHigh, openAgain, opening, TIER, TOUCH } from './lib/tie
 import { useLang } from './i18n';
 import Languages from './Languages';
 import Touch from './Touch';
+import Sideways, { keepSideways, PHONE } from './Sideways';
+import { useMedia } from './lib/media';
 
 // The letters first: the room's signs and screens are painted with them as it is built. (Four seconds at most.)
 const FONTS = ["500 20px 'Space Grotesk'", "600 20px 'Space Grotesk'", "400 20px 'JetBrains Mono'", "500 20px 'JetBrains Mono'", "600 20px 'JetBrains Mono'"];
@@ -42,17 +44,6 @@ const ANGER_LINES = {
   5: 'Hmm. Vais continuar?',
   7: 'Último aviso, visitante.',
   9: '...'
-};
-
-const useMedia = query => {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const onChange = () => setMatches(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [query]);
-  return matches;
 };
 
 // Should the room fail to open (or fall over later on), never an empty page: it is opened again, on the weaker machines
@@ -79,6 +70,9 @@ export default function App() {
 function Experience() {
   const reduce = useMedia('(prefers-reduced-motion: reduce)');
   const touch = TOUCH;
+  // A phone has to be turned on its side (Sideways.jsx), but for one that can't be: that one stays as it is.
+  const [stays, setStays] = useState(false);
+  const upright = useMedia('(orientation: portrait)') && PHONE && !stays;
   const night = useMemo(() => lisbonHour() < 6, []);
 
   const viewRef = useRef(null);
@@ -101,6 +95,7 @@ function Experience() {
   // At the very start the tunnel waits for the ENTRAR button (scroll does nothing until then);
   // pressing it turns the holographic grid into a real room. A reload further in skips this.
   const [started, setStarted] = useState(startIndex > 0);
+  const [going, setGoing] = useState(false); // ENTRAR is pressed (a phone may still have to be turned)
   const [robotReady, setRobotReady] = useState(false);
   const [section, setSection] = useState(startIndex);
   const [hoverId, setHoverId] = useState(null);
@@ -373,9 +368,19 @@ function Experience() {
     const page = document.documentElement;
     takeMouse();
     if (!document.fullscreenElement) page.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
-    setStarted(true);
+    setGoing(true);
+    if (!upright) setStarted(true);
     controlRef.current?.wake();
-  }, []);
+  }, [upright]);
+  useEffect(() => {
+    if (!going || upright) return undefined;
+    setStarted(true);
+    if (!PHONE || stays) return undefined;
+    // (On its side, there it is kept.)
+    keepSideways();
+    document.addEventListener('fullscreenchange', keepSideways);
+    return () => document.removeEventListener('fullscreenchange', keepSideways);
+  }, [going, upright, stays]);
   // --- Bug asteroids, out in space -------------------------------------------------------------
   const gameRef = useRef(null);
   const [game, setGame] = useState(null);
@@ -786,8 +791,9 @@ function Experience() {
         </div>
       )}
       {touch && started && formed && (
-        <Touch on={locked && !desktop && !openItem && !screen} controlRef={controlRef} setupRef={setupRef} aimed={aimed} closeUp={closeUp} scope={Boolean(scope)} sword={sword} harmed={harmed} remote={remote} seated={Boolean(seated)} />
+        <Touch on={locked && !desktop && !openItem && !screen && !upright} controlRef={controlRef} setupRef={setupRef} aimed={aimed} closeUp={closeUp} scope={Boolean(scope)} sword={sword} harmed={harmed} remote={remote} seated={Boolean(seated)} />
       )}
+      {upright && entered && (going || started) && <Sideways onStay={() => setStays(true)} />}
       {!touch && !reduce && !locked && <Cursor />}
 
       <main className="sr-only">

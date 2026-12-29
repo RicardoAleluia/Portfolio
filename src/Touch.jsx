@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { LENSES } from './holo/lenses';
+import { useMedia } from './lib/media';
 import './Touch.css';
 
-// The room with one's fingers, where there is neither mouse nor keyboard: the left thumb pushes a stick to walk, a
-// finger dragged anywhere else turns the view (what is under it stays under it), and a tap uses what it lands on.
+// The room with one's fingers, where there is neither mouse nor keyboard: the left thumb pushes a stick to walk, the
+// right one another to look around, a finger dragged anywhere else turns the view too (what is under it stays under
+// it), and a tap uses what it lands on. (Too narrow a screen only has the first stick.)
 // What the keys do, the buttons below do: each one presses its key, so that the room has only one way of working.
 
 const REACH = 52; // (px from the middle of the stick to all the way)
@@ -40,16 +42,19 @@ const Arrow = ({ to, label }) => (
 export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope, sword, harmed, remote, seated }) {
   const fingers = useRef(new Map());
   const field = useRef(null);
-  const [stick, setStick] = useState(null); // { x, y: where the thumb came down, dx, dy }
+  const [sticks, setSticks] = useState({}); // walk, look: { x, y: where the thumb came down, dx, dy }
+  const two = useMedia('(min-width: 560px)');
   const [learnt, setLearnt] = useState(false);
   const [zoomed, setZoomed] = useState(false); // (two fingers have been tried)
   const free = !closeUp && !scope;
 
-  // (Something has opened, or the page was left: no thumb is on the stick any more.)
+  const pushed = { walk: (x, y) => controlRef.current?.push?.(x, y), look: (x, y) => controlRef.current?.gaze?.(x, y) };
+  // (Something has opened, or the page was left: no thumb is on a stick any more.)
   const letGo = () => {
     fingers.current.clear();
-    setStick(null);
-    controlRef.current?.push?.(0, 0);
+    setSticks({});
+    pushed.walk(0, 0);
+    pushed.look(0, 0);
   };
   useEffect(() => {
     if (!on || !free) letGo();
@@ -84,9 +89,10 @@ export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope,
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const { clientX: x, clientY: y } = event;
-    const walks = free && !stick && x < window.innerWidth * 0.42 && y > window.innerHeight * 0.45;
-    fingers.current.set(event.pointerId, { x, y, x0: x, y0: y, at: performance.now(), walks, far: 0 });
-    if (walks) setStick({ x, y, dx: 0, dy: 0 });
+    const side = x < window.innerWidth * 0.42 ? 'walk' : two && x > window.innerWidth * 0.58 ? 'look' : null;
+    const stick = free && y > window.innerHeight * 0.45 && !sticks[side] ? side : null;
+    fingers.current.set(event.pointerId, { x, y, x0: x, y0: y, at: performance.now(), stick, far: 0 });
+    if (stick) setSticks(all => ({ ...all, [stick]: { x, y, dx: 0, dy: 0 } }));
   };
   const onMove = event => {
     const f = fingers.current.get(event.pointerId);
@@ -96,14 +102,15 @@ export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope,
     const before = fingers.current.size === 2 && !free ? apart() : 0;
     Object.assign(f, { x, y });
     f.far = Math.max(f.far, Math.hypot(x - f.x0, y - f.y0));
-    if (f.walks) {
+    if (f.stick) {
       let [px, py] = [x - f.x0, y - f.y0];
       const long = Math.hypot(px, py);
       if (long > REACH) [px, py] = [(px / long) * REACH, (py / long) * REACH];
-      setStick({ x: f.x0, y: f.y0, dx: px, dy: py });
+      setSticks(all => ({ ...all, [f.stick]: { x: f.x0, y: f.y0, dx: px, dy: py } }));
       // (Nothing for the first few pixels: a thumb at rest is never quite still.)
-      const push = long < 8 ? 0 : 1 / REACH;
-      controlRef.current?.push?.(px * push, -py * push);
+      // (And the view turns slowly at first, to be aimed.)
+      const push = long < 8 ? 0 : f.stick === 'look' ? (Math.min(long, REACH) / REACH) ** 0.7 / REACH : 1 / REACH;
+      pushed[f.stick](px * push, -py * push);
     } else if (before) {
       setZoomed(true);
       fingers.current.forEach(finger => (finger.far = TAP.far)); // (neither is a tap)
@@ -118,10 +125,10 @@ export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope,
     const f = fingers.current.get(event.pointerId);
     if (!f) return;
     fingers.current.delete(event.pointerId);
-    if (f.walks) {
-      setStick(null);
-      controlRef.current?.push?.(0, 0);
-      if (f.far > REACH / 2) setLearnt(true);
+    if (f.stick) {
+      setSticks(all => ({ ...all, [f.stick]: null }));
+      pushed[f.stick](0, 0);
+      if (f.stick === 'walk' && f.far > REACH / 2) setLearnt(true);
     }
     if (event.type === 'pointerup' && f.far < TAP.far && performance.now() - f.at < TAP.time) setupRef.current?.tap?.(event.clientX, event.clientY);
   };
@@ -129,12 +136,15 @@ export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope,
   return (
     <>
       <div ref={field} className="touch-field" data-ui onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onContextMenu={event => event.preventDefault()} />
-      {free && (
-        <div className={`touch-stick${stick ? ' is-held' : ''}`} style={stick ? { left: stick.x, top: stick.y } : undefined} aria-hidden="true">
-          <span style={stick ? { translate: `${stick.dx}px ${stick.dy}px` } : undefined} />
-        </div>
-      )}
-      <div className={`touch-keys${free ? '' : ' is-whole'}`}>
+      {free && (two ? ['walk', 'look'] : ['walk']).map(side => {
+        const held = sticks[side];
+        return (
+          <div key={side} className={`touch-stick is-${side}${held ? ' is-held' : ''}`} style={held ? { left: held.x, top: held.y } : undefined} aria-hidden="true">
+            <span style={held ? { translate: `${held.dx}px ${held.dy}px` } : undefined} />
+          </div>
+        );
+      })}
+      <div className={`touch-keys${free ? (two ? ' is-between' : '') : ' is-whole'}`}>
         {/* (With no mouse, what is straight ahead can be used by its name too.) */}
         {free && aimed && (
           <div className="touch-aim">
@@ -175,7 +185,9 @@ export default function Touch({ on, controlRef, setupRef, aimed, closeUp, scope,
         {free && harmed && <Key press="c">Arranjar tudo</Key>}
         {free && seated && <Key press=" ">Levantar</Key>}
         {free && !learnt && !sword && !remote && !seated && !harmed && (
-          <p className="touch-hint">Arrasta para olhar à volta, anda com o polegar esquerdo e toca nas coisas para as usar</p>
+          <p className="touch-hint">
+            {two ? 'Anda com o polegar esquerdo, olha à volta com o direito e toca nas coisas para as usar' : 'Arrasta para olhar à volta, anda com o polegar esquerdo e toca nas coisas para as usar'}
+          </p>
         )}
       </div>
     </>

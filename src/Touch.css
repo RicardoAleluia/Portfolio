@@ -11,7 +11,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-/* At rest it waits where the left thumb is; pressed, it goes under it. */
+/* At rest each waits where its thumb is; pressed, it goes under it. */
 .touch-stick {
   position: fixed;
   left: calc(84px + env(safe-area-inset-left));
@@ -25,6 +25,10 @@
   background: rgba(10, 14, 19, 0.28);
   opacity: 0.75;
   pointer-events: none;
+}
+
+.touch-stick.is-look {
+  left: calc(100% - 84px - env(safe-area-inset-right));
 }
 
 .touch-stick.is-held {
@@ -50,6 +54,16 @@
   gap: 8px;
   justify-content: flex-end;
   pointer-events: none;
+}
+
+/* (A stick on each side.) */
+.touch-keys.is-between {
+  right: calc(152px + env(safe-area-inset-right));
+  justify-content: center;
+}
+
+.touch-keys.is-between .touch-aim {
+  justify-content: center;
 }
 
 /* (No stick to leave room for.) */
@@ -135,6 +149,28 @@
 [data-touch] .hud .hud-sound {
   min-height: 44px;
   padding-right: 16px;
+}
+
+/* (A phone on its side has little height to spare: the name and the sound in one line.) */
+@media (orientation: landscape) and (max-height: 500px) {
+  [data-touch] .hud-id {
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 16px;
+    padding: 0 0 0 14px;
+  }
+
+  [data-touch] .hud-name {
+    font-size: 15px;
+  }
+
+  [data-touch] :is(.hud-role, .hud-live) {
+    display: none;
+  }
+
+  [data-touch] .hud .hud-sound {
+    margin: 0;
+  }
 }
 
 /* From one of the desk's screens to the next: along the foot of the page, each with its name. */

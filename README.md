@@ -40,7 +40,7 @@ O meu portfolio é um escritório em 3D, no browser. Anda-se por ele à vontade,
 | Com a espada | Botão esquerdo corta, direito espeta, `G` guarda, `C` arranja tudo |
 | No telescópio | `1` a `9` ou `Tab` mudam de lente |
 
-No telemóvel, o polegar esquerdo anda, outro dedo olha à volta e um toque usa as coisas. Dois dedos aproximam os ecrãs e os planos.
+No telemóvel, a sala vê-se com ele deitado e há dois joysticks: o polegar esquerdo anda, o direito olha à volta e um toque usa as coisas. Dois dedos aproximam os ecrãs e os planos.
 
 ## Como é feito
 
@@ -111,7 +111,7 @@ The site opens on a screen split in two. **My info** (`/#info`) is a plain page 
 
 The room, the furniture and the robots are modelled in code with three.js, with React for the interface and Rapier for the physics. The site is in Portuguese and English; the first screen has the switch.
 
-To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things. On a phone, the left thumb walks, another finger looks around and a tap uses things.
+To run it, use `npm install` and `npm run dev`. Move with `W` `A` `S` `D`, look with the mouse and click to use things. On a phone, held sideways, there are two sticks: the left thumb walks, the right one looks around and a tap uses things.
 
 The site picks one of four quality levels from the graphics card and the memory, and tries the one below if the room doesn't open. A good PC loses nothing; `?qualidade=alta`, `media`, `baixa` or `minima` in the address chooses by hand, and `auto` goes back.
 
